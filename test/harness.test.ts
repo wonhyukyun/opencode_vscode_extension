@@ -4,8 +4,8 @@ import { MINI_SWE_AGENT, engineConfigContent, miniSweAgentConfig, resolveHarness
 import { PERMISSION_MODE_RULES, type PermissionRule } from "../src/types"
 
 /** Last matching rule wins, as in the engine. */
-function decide(rules: PermissionRule[], permission: string): string | undefined {
-  return [...rules].reverse().find((rule) => (rule.permission === permission || rule.permission === "*") && rule.pattern === "*")?.action
+function decide(rules: PermissionRule[], action: string): string | undefined {
+  return [...rules].reverse().find((rule) => (rule.action === action || rule.action === "*") && rule.resource === "*")?.effect
 }
 
 const linux: ShellEnvironment = { platform: "linux", find: () => true }
@@ -13,12 +13,17 @@ const windows = (...installed: string[]): ShellEnvironment => ({ platform: "win3
 const options = { enabled: true, stepLimit: 0, shell: "auto" as const }
 
 describe("Mini-SWE-V2 harness", () => {
-  it("registers a bash-only agent usable as primary and subagent", () => {
+  it("registers a shell-only agent usable as primary and subagent", () => {
     const content = JSON.parse(engineConfigContent(undefined, options, linux).content!)
-    const agent = content.agent[MINI_SWE_AGENT]
+    const agent = content.agents[MINI_SWE_AGENT]
     assert.equal(agent.mode, "all")
-    assert.deepEqual(agent.permission, { "*": "deny", bash: "ask", doom_loop: "ask" })
-    assert.match(agent.prompt, /exactly ONE bash tool call/i)
+    assert.deepEqual(agent.permissions, [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "shell", resource: "*", effect: "ask" },
+    ])
+    assert.equal(decide(agent.permissions, "shell"), "ask")
+    assert.equal(decide(agent.permissions, "edit"), "deny")
+    assert.match(agent.system, /exactly ONE shell tool call/i)
     assert.equal(agent.steps, undefined)
   })
   it("sets the step limit only when positive", () => {
@@ -26,11 +31,11 @@ describe("Mini-SWE-V2 harness", () => {
     assert.equal(miniSweAgentConfig(-1).steps, undefined)
   })
   it("keeps existing config content and a user-defined agent of the same name", () => {
-    const existing = JSON.stringify({ theme: "x", agent: { [MINI_SWE_AGENT]: { prompt: "mine" }, other: {} } })
+    const existing = JSON.stringify({ theme: "x", agents: { [MINI_SWE_AGENT]: { system: "mine" }, other: {} } })
     const content = JSON.parse(engineConfigContent(existing, options, linux).content!)
     assert.equal(content.theme, "x")
-    assert.deepEqual(content.agent[MINI_SWE_AGENT], { prompt: "mine" })
-    assert.ok(content.agent.other)
+    assert.deepEqual(content.agents[MINI_SWE_AGENT], { system: "mine" })
+    assert.ok(content.agents.other)
   })
   it("leaves the environment alone when disabled or unparseable", () => {
     assert.equal(engineConfigContent(undefined, { ...options, enabled: false }, linux).content, undefined)
@@ -40,11 +45,11 @@ describe("Mini-SWE-V2 harness", () => {
   it("uses plain mode rules for other agents", () => {
     assert.deepEqual(sessionPermissionRules("auto", "build"), PERMISSION_MODE_RULES.auto)
   })
-  it("denies every tool but bash for the harness, with bash following the mode", () => {
-    for (const [mode, bash] of [["manual", "ask"], ["auto", "allow"], ["acceptEdits", "ask"], ["plan", "ask"]] as const) {
+  it("denies every tool but the shell for the harness, with the shell following the mode", () => {
+    for (const [mode, shell] of [["manual", "ask"], ["auto", "allow"], ["acceptEdits", "ask"], ["plan", "ask"]] as const) {
       const rules = sessionPermissionRules(mode, MINI_SWE_AGENT)
-      assert.equal(decide(rules, "bash"), bash, mode)
-      for (const tool of ["edit", "read", "webfetch", "task", "glob"]) assert.equal(decide(rules, tool), "deny", `${mode} ${tool}`)
+      assert.equal(decide(rules, "shell"), shell, mode)
+      for (const tool of ["edit", "read", "webfetch", "subagent", "glob"]) assert.equal(decide(rules, tool), "deny", `${mode} ${tool}`)
     }
   })
   it("restores the other tools when switching back to a normal agent", () => {
@@ -76,16 +81,16 @@ describe("Mini-SWE-V2 shell", () => {
     const content = JSON.parse(config.content!)
     assert.equal(config.shell, "powershell")
     assert.equal(content.shell, undefined)
-    assert.match(content.agent[MINI_SWE_AGENT].prompt, /Windows PowerShell 5\.1/)
-    assert.match(content.agent[MINI_SWE_AGENT].prompt, /if \(\$\?\)/)
-    assert.doesNotMatch(content.agent[MINI_SWE_AGENT].prompt, /sed -i/)
+    assert.match(content.agents[MINI_SWE_AGENT].system, /Windows PowerShell 5\.1/)
+    assert.match(content.agents[MINI_SWE_AGENT].system, /if \(\$\?\)/)
+    assert.doesNotMatch(content.agents[MINI_SWE_AGENT].system, /sed -i/)
   })
   it("sets the engine shell for an explicit choice", () => {
     const config = engineConfigContent(undefined, { ...options, shell: "pwsh" }, windows("pwsh", "powershell"))
     const content = JSON.parse(config.content!)
     assert.equal(content.shell, "pwsh")
-    assert.match(content.agent[MINI_SWE_AGENT].prompt, /PowerShell 7\+/)
-    assert.match(content.agent[MINI_SWE_AGENT].prompt, /&& or \|\|/)
+    assert.match(content.agents[MINI_SWE_AGENT].system, /PowerShell 7\+/)
+    assert.match(content.agents[MINI_SWE_AGENT].system, /&& or \|\|/)
   })
   it("keeps a shell already set in OPENCODE_CONFIG_CONTENT", () => {
     const config = engineConfigContent(JSON.stringify({ shell: "bash" }), { ...options, shell: "pwsh" }, windows("pwsh", "git"))
@@ -93,6 +98,6 @@ describe("Mini-SWE-V2 shell", () => {
     assert.equal(config.shell, "bash")
   })
   it("keeps the bash prompt for bash", () => {
-    assert.match(miniSweAgentConfig(0, "bash").prompt as string, /cat <<'EOF'/)
+    assert.match(miniSweAgentConfig(0, "bash").system as string, /cat <<'EOF'/)
   })
 })

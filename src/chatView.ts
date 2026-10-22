@@ -51,6 +51,11 @@ function configuredDefaultModel(): string {
   return vscode.workspace.getConfiguration("opencodeIntegrated").get<string>("defaultModel", "").trim()
 }
 
+/** Whether a message sent during a foreground subagent moves the subagent to the background. */
+function deliverWhileSubagentRuns(): boolean {
+  return vscode.workspace.getConfiguration("opencodeIntegrated").get<boolean>("subagents.deliverWhileRunning", true)
+}
+
 const EVENT_LOG_LIMIT = 500
 const EVENT_LOG_STRING_LIMIT = 300
 const EVENT_LOG_ENTRY_LIMIT = 4000
@@ -87,6 +92,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
   /** Agent of the latest prompt; the Mini-SWE-V2 harness needs its own session rules. */
   private agent: string | undefined
   private refreshTimer: NodeJS.Timeout | undefined
+  private catalogTimer: NodeJS.Timeout | undefined
+  private resourcesTimer: NodeJS.Timeout | undefined
   private forceContext = false
   private sessionLimit = 50
   private historyOpen = false
@@ -94,6 +101,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
   private readonly eventLog: { at: number; event: string }[] = []
   private readonly lineage = new SessionLineage(async (id) => (await this.ensureClient()).getSession(id))
   private readonly autoApproving = new Set<string>()
+  /** Sessions compacted during their current run, reloaded once the run ends. */
+  private readonly compacted = new Set<string>()
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -253,7 +262,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
   dispose(): void {
     this.sessionsChanged.dispose()
     this.eventController?.abort()
-    if (this.refreshTimer) clearTimeout(this.refreshTimer)
+    for (const timer of [this.refreshTimer, this.catalogTimer, this.resourcesTimer]) if (timer) clearTimeout(timer)
   }
 
   private async handleMessage(message: WebviewMessage): Promise<void> {
@@ -590,6 +599,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
     this.forceContext = false
     this.post({ type: "status", status: "busy" })
     await client.sendPrompt(sessionID, parts, model)
+    // A foreground subagent blocks the main agent until it returns, so the message would wait in
+    // the inbox. Backgrounding it lets the main agent read the message now; the subagent keeps
+    // working and its result arrives when it finishes.
+    if (client.runningSubagents(sessionID) > 0 && deliverWhileSubagentRuns()) {
+      try {
+        await client.background(sessionID)
+        this.post({ type: "status", status: "busy", message: "Subagent moved to the background. Your message is being delivered now." })
+      } catch (error) {
+        // The prompt went out; it is delivered when the subagent returns instead.
+        this.server.log(`Moving the subagent to the background failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
   }
 
   private contextPart(context: EditorContext): PromptPart {
@@ -669,6 +690,22 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
     if (event.type === "permission.asked") {
       void this.handlePermission(event.properties as PermissionRequest).catch((error) => this.reportError(error))
     }
+    if (event.type === "catalog.updated") this.scheduleCatalogRefresh()
+    if (event.type === "resources.updated") this.scheduleResourcesRefresh()
+    if (event.type === "permission.replied" && event.properties.requestID) {
+      this.post({ type: "permissionResolved", requestID: event.properties.requestID })
+    }
+    // A compaction rewrites the history the transcript shows, so reload it. The run usually goes
+    // on right away, and a snapshot taken mid-stream would roll back newer events, so wait until
+    // the session is idle.
+    if (event.type === "session.compacted" && sessionID) this.compacted.add(sessionID)
+    if (event.type === "session.status" && event.properties.status?.type === "idle" && this.compacted.delete(sessionID)
+      && sessionID === this.activeSessionID && this.client) {
+      void this.loadMessages(this.client, sessionID).then((loaded) => {
+        if (sessionID !== this.activeSessionID) return
+        this.post({ type: "messages", sessionID, messages: loaded.messages })
+      })
+    }
     if (event.type === "question.replied" || event.type === "question.rejected") {
       const requestID = event.properties.requestID ?? event.properties.id
       if (requestID) this.post({ type: "questionResolved", requestID })
@@ -706,6 +743,33 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
   private scheduleSessionRefresh(): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer)
     this.refreshTimer = setTimeout(() => void this.refreshSessions(), 250)
+  }
+
+  /** Re-reads models, agents and commands after the engine reports that one of them changed. */
+  private scheduleCatalogRefresh(): void {
+    if (this.catalogTimer) clearTimeout(this.catalogTimer)
+    this.catalogTimer = setTimeout(() => void this.refreshCatalog(), 300)
+  }
+
+  private async refreshCatalog(): Promise<void> {
+    const client = this.client
+    if (!client) return
+    try {
+      const [providers, agents, commands] = await Promise.all([
+        client.providers(),
+        client.agents().catch((): AgentInfo[] => []),
+        client.commands().catch((): CommandInfo[] => []),
+      ])
+      this.post({ type: "catalog", providers, agents, commands })
+    } catch (error) {
+      this.server.log(`Refreshing the model and agent catalog failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  /** Skills and MCP servers load in the background; the panels below History re-read on this. */
+  private scheduleResourcesRefresh(): void {
+    if (this.resourcesTimer) clearTimeout(this.resourcesTimer)
+    this.resourcesTimer = setTimeout(() => this.sessionsChanged.fire(), 500)
   }
 
   private async refreshSessions(loadFallback = false): Promise<void> {

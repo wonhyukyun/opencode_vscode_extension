@@ -1,16 +1,18 @@
 # OpenCode Integrated
 
-OpenCode Integrated is a terminal-free VS Code client for OpenCode. It packages the OpenCode engine inside the extension and presents chat, streaming responses, sessions, models, editor context, tool activity, permissions, and provider sign-in in the VS Code UI.
+OpenCode Integrated is a terminal-free VS Code client for OpenCode. It packages the OpenCode 2 engine (2.1.2) inside the extension and presents chat, streaming responses, sessions, models, editor context, tool activity, permissions, and provider sign-in in the VS Code UI.
 
 ## Install
 
 Requires VS Code 1.106 or newer for the Secondary Side Bar contribution. Install the VSIX that matches the VS Code extension host. The current build target is Windows x64:
 
 ```powershell
-code --install-extension artifacts/opencode-integrated-0.3.1-win32-x64.vsix
+code --install-extension artifacts/opencode-integrated-0.5.0-win32-x64.vsix
 ```
 
 You do not need to install `opencode` separately. After installation, open a folder and select the OpenCode icon in the activity bar.
+
+Upgrading from 0.4.x: OpenCode 2 reads your existing 1.x history and provider credentials, but it migrates the database in place and 1.x cannot open it afterwards. Before the first OpenCode 2 start the extension copies `~/.local/share/opencode/opencode.db` (with `-wal`/`-shm`) to `opencode.v1-backup.db` once. Restore that file to go back to a 1.x engine. The migration is described in `docs/v2-migration.md` in the source repository.
 
 ## Use
 
@@ -25,6 +27,7 @@ You do not need to install `opencode` separately. After installation, open a fol
 - Models come from your OpenCode configuration (`opencode.json` and OpenCode's credential store). Configure providers with the OpenCode CLI or config file; the extension does not manage credentials.
 - Select an agent and then choose its model and thinking effort. The assignment is saved per workspace and restored when you switch back to that agent, including after reopening the chat. These assignments apply to directly selected agents; configure internally invoked subagent models separately in OpenCode's agent configuration.
 - Tool permissions appear above the composer and can be allowed once, always allowed, or denied.
+- You can type while OpenCode works. A message waits in the engine inbox (shown as **Queued**) until the agent's current step ends. If the main agent is waiting on a subagent, sending a message moves the subagent to the background so the main agent reads the message right away; the subagent keeps working and reports back when it finishes. Turn this off with `opencodeIntegrated.subagents.deliverWhileRunning`.
 - Agent questions show an explicit **Waiting for your answer** status. Select an answer or use **Other**, then **Send answer**; single-choice questions have no preselected answer. **Skip without answering** rejects the question.
 - Question drafts survive incoming events and switching conversations in the same chat view. Failed submissions retain the question and answer for retry. Reconnecting reloads pending questions, permissions and execution status.
 - Question tool messages display readable questions and responses in the conversation history, using the engine's saved tool output.
@@ -37,6 +40,8 @@ npm run prepare-binary
 npm run check-types
 npm test
 npm run compile
+npm run smoke   # drives the bundled engine through the extension's API client
+npm run e2e     # live run with a free model: tools, questions, permissions, subagents (needs network)
 ```
 
 Press `F5` from VS Code after preparing the binary. `opencodeIntegrated.binaryPath` is available only as a development override; normal installations always use the bundled engine.

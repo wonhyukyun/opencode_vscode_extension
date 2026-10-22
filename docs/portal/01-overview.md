@@ -35,7 +35,7 @@ OpenCode는 오픈소스 AI 코딩 에이전트입니다. 기본 형태는 CLI(�
 - [이미지: `@` 파일 검색 제안 목록] 캡션: "입력창에서 @ 입력 시 워크스페이스 파일 검색"
 - [이미지: 아키텍처 다이어그램] 캡션: "확장 호스트가 내장 엔진을 기동하고 HTTP/SSE로 통신, 웹뷰는 postMessage로만 확장 호스트와 통신"
 
-아키텍처는 세 부분으로 구성됩니다. 확장 호스트(`extension.ts`, `server.ts`, `chatView.ts`, `client.ts`)는 엔진 프로세스를 `serve --hostname 127.0.0.1 --port <임시포트>`로 실행하고 `/global/health`가 응답할 때까지 최대 20초 대기합니다. 이후 OpenCode 로컬 HTTP API로 세션·메시지·모델·권한·질문을 처리하고, `/event` SSE(Server-Sent Events) 스트림을 구독해 실시간 변화를 받습니다. 웹뷰(`webview/main.ts`)는 확장 호스트와 메시지만 주고받으며 마크다운을 `marked`와 `DOMPurify`로 렌더링합니다.
+아키텍처는 세 부분으로 구성됩니다. 확장 호스트(`extension.ts`, `server.ts`, `chatView.ts`, `client.ts`)는 엔진 프로세스를 `serve --hostname 127.0.0.1 --port <임시포트>`로 실행하고 `/api/info`가 응답할 때까지 최대 20초 대기합니다. 이후 OpenCode 2 로컬 HTTP API(`/api/*`)로 세션·메시지·모델·권한·질문을 처리하고, `/api/event` SSE(Server-Sent Events) 스트림을 구독해 실시간 변화를 받습니다. 엔진 응답과 이벤트는 `v2Adapter.ts`, `v2Events.ts`가 웹뷰용 내부 형식으로 바꿉니다. 웹뷰(`webview/main.ts`)는 확장 호스트와 메시지만 주고받으며 마크다운을 `marked`와 `DOMPurify`로 렌더링합니다.
 
 ## 4. 시스템 요구사항
 

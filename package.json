@@ -2,7 +2,7 @@
   "name": "opencode-integrated",
   "displayName": "OpenCode Integrated",
   "description": "A fully integrated OpenCode chat experience for Visual Studio Code. No separate CLI installation required.",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -285,13 +285,18 @@
             "PowerShell 7+ (pwsh). Also becomes the engine's shell for every agent."
           ],
           "default": "auto",
-          "markdownDescription": "Shell the `mini-swe-v2` agent runs its commands in; the harness prompt switches to that shell's syntax. The engine has one shell for all agents, so any value other than `auto` also changes the shell the other agents' bash tool uses. If the chosen shell is not installed the engine falls back to its default and the prompt follows. Takes effect after reloading the window."
+          "markdownDescription": "Shell the `mini-swe-v2` agent runs its commands in; the harness prompt switches to that shell's syntax. The engine has one shell for all agents, so any value other than `auto` also changes the shell the other agents' shell tool uses. If the chosen shell is not installed the engine falls back to its default and the prompt follows. Takes effect after reloading the window."
         },
         "opencodeIntegrated.harness.miniSweV2.stepLimit": {
           "type": "number",
           "default": 0,
           "minimum": 0,
           "description": "Maximum steps the mini-swe-v2 agent may take per prompt. 0 means no limit. Takes effect after reloading the window."
+        },
+        "opencodeIntegrated.subagents.deliverWhileRunning": {
+          "type": "boolean",
+          "default": true,
+          "description": "When you send a message while the main agent is waiting on a subagent, move the subagent to the background so the main agent reads your message right away. The subagent keeps working and its result arrives when it finishes. When off, the message waits until the subagent returns."
         }
       }
     }
@@ -303,6 +308,7 @@
     "watch": "node esbuild.mjs --watch",
     "test": "node scripts/test.mjs",
     "smoke": "node scripts/smoke-server.mjs",
+    "e2e": "node scripts/e2e-v2.mjs",
     "prepare-binary": "node scripts/prepare-binary.mjs",
     "package": "npm run check-types && npm test && npm run prepare-binary && node esbuild.mjs --production && node scripts/package-vsix.mjs --target=win32-x64"
   },
@@ -319,6 +325,6 @@
     "typescript": "^5.8.3"
   },
   "optionalDependencies": {
-    "opencode-windows-x64-baseline": "1.18.32"
+    "@opencode/cli-windows-x64-baseline": "2.1.2"
   }
 }

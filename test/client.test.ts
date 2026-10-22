@@ -4,18 +4,18 @@ import { createServer } from "node:http"
 import { OpenCodeClient, parseEventStream } from "../src/client"
 
 describe("OpenCode SSE parser", () => {
-  it("parses fragmented direct and global events", async () => {
+  it("parses fragmented v2 frames and skips heartbeats", async () => {
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode('data: {"type":"session.status","properties":{"status":{"type":"bu'))
-        controller.enqueue(encoder.encode('sy"}}}\n\ndata: {"payload":{"type":"session.idle","properties":{}}}\n\n'))
+        controller.enqueue(encoder.encode('data: {"id":"evt_1","type":"session.execution.started","data":{"sessionID":"s'))
+        controller.enqueue(encoder.encode('1"}}\r\n\r\n: heartbeat\n\ndata: {"type":"server.connected","data":{}}\n\n'))
         controller.close()
       },
     })
     const events: string[] = []
-    await parseEventStream(stream, (event) => events.push(event.type))
-    assert.deepEqual(events, ["session.status", "session.idle"])
+    await parseEventStream(stream, (event) => events.push(`${event.type}:${event.data.sessionID ?? ""}`))
+    assert.deepEqual(events, ["session.execution.started:s1", "server.connected:"])
   })
 })
 
@@ -25,7 +25,8 @@ describe("event reconnection", () => {
     const server = createServer((_request, response) => {
       const index = ++connections
       response.writeHead(200, { "content-type": "text/event-stream" })
-      response.write(`data: ${JSON.stringify({ type: "question.asked", properties: { id: `q${index}` } })}\n\n`)
+      const form = { id: `q${index}`, sessionID: "s", title: "Questions", fields: [{ key: "q0", type: "string", options: [] }] }
+      response.write(`data: ${JSON.stringify({ type: "form.created", data: { form } })}\n\n`)
       if (index === 1) response.end()
     })
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))

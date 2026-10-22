@@ -7,7 +7,7 @@ OpenCode Integrated는 GUI 확장이며 외부에 공개하는 REST API나 라�
 | VS Code 명령·단축키·설정 | VS Code 확장 API | 명령 팔레트, 키 바인딩, `settings.json`, 다른 확장의 `executeCommand` | VS Code 권한 모델 |
 | 내장 OpenCode 엔진 HTTP API | HTTP/JSON + SSE (엔진 자체 API) | `http://127.0.0.1:<임시포트>` | Basic 인증. 사용자명 `opencode`, 비밀번호는 실행마다 무작위 생성 |
 
-내장 엔진의 포트와 비밀번호는 확장 프로세스 내부에만 존재하며 외부에 노출되지 않습니다. 따라서 엔진 API는 이 확장을 수정·확장하는 개발자용 참고 정보입니다. 엔진 API의 정식 명세는 OpenCode 공식 문서를 따릅니다. [확인필요: OpenCode 서버 API 문서 URL, 버전 정책]
+내장 엔진의 포트와 비밀번호는 확장 프로세스 내부에만 존재하며 외부에 노출되지 않습니다. 따라서 엔진 API는 이 확장을 수정·확장하는 개발자용 참고 정보입니다. 엔진은 전체 명세를 `GET /openapi.json`으로 제공합니다. [확인필요: OpenCode 서버 API 문서 URL, 버전 정책]
 
 ## 2. API 명세
 
@@ -39,6 +39,7 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 |---|---|---|---|---|
 | `opencodeIntegrated.binaryPath` | string | 아니오 | 개발용 엔진 실행 파일 경로 재정의. 빈 값이면 내장 엔진 사용 | `C:\dev\opencode\opencode.exe` (예시) |
 | `opencodeIntegrated.defaultModel` | string | 아니오 | `provider/model` 형식 기본 모델. 해당 에이전트에 고른 모델이 아직 없을 때 사용합니다. 설정을 고치면 즉시 적용됩니다. 빈 값이면 OpenCode 기본값 | `anthropic/claude-sonnet-5` (예시) |
+| `opencodeIntegrated.subagents.deliverWhileRunning` | boolean | 아니오 | 메인 에이전트가 하위 에이전트(subagent)를 기다리는 동안 메시지를 보내면, 하위 에이전트를 백그라운드로 옮겨 메인 에이전트가 메시지를 바로 읽게 합니다. 하위 에이전트는 계속 작업하고 끝나면 결과를 알립니다. 기본값 `true` | `false` (예시) |
 
 `settings.json` 예시:
 
@@ -50,10 +51,10 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 
 ### 2.4 엔진 기동 방식
 
-확장은 다음 명령으로 엔진을 실행합니다.
+확장은 OpenCode 2 엔진(`@opencode/cli-windows-x64-baseline` 2.1.2)을 다음 명령으로 실행하고 `GET /api/info`가 응답할 때까지 최대 20초 기다립니다. 로그 수준은 소문자만 받습니다.
 
 ```text
-opencode.exe serve --hostname 127.0.0.1 --port <임시포트> --log-level WARN
+opencode.exe serve --hostname 127.0.0.1 --port <임시포트> --log-level warn
 ```
 
 | 환경 변수 | 값 | 설명 |
@@ -61,81 +62,94 @@ opencode.exe serve --hostname 127.0.0.1 --port <임시포트> --log-level WARN
 | `OPENCODE_CALLER` | `vscode-integrated` | 호출 주체 식별 |
 | `OPENCODE_SERVER_USERNAME` | `opencode` | Basic 인증 사용자명 |
 | `OPENCODE_SERVER_PASSWORD` | 32바이트 무작위 base64url | Basic 인증 비밀번호. 실행마다 재생성 |
+| `OPENCODE_CONFIG_CONTENT` | JSON | Mini-SWE-V2 하네스 에이전트를 `agents` 키로 등록. 사용자가 이미 설정한 값은 유지 |
 
-모든 요청에는 다음 헤더가 붙습니다.
+모든 요청에는 `Authorization: Basic base64(opencode:<비밀번호>)`와 `Content-Type: application/json` 헤더가 붙습니다. 워크스페이스 범위가 필요한 카탈로그 요청에는 `location[directory]=<워크스페이스 절대 경로>` 쿼리(deep object)를 붙입니다. 세션을 만들 때는 본문의 `location.directory`로 지정합니다.
 
-| 헤더 | 값 |
-|---|---|
-| `Authorization` | `Basic base64(opencode:<비밀번호>)` |
-| `x-opencode-directory` | URL 인코딩한 워크스페이스 절대 경로 |
-| `Content-Type` | `application/json` |
+**처음 실행할 때 v1 데이터베이스 백업**: OpenCode 2는 1.x 데이터베이스(`~/.local/share/opencode/opencode.db`)를 같은 자리에서 변환합니다. 변환한 뒤에는 1.x 엔진이 이 파일을 열 수 없습니다. 그래서 확장은 OpenCode 2를 처음 띄우기 전에 한 번만 이 파일을 `opencode.v1-backup.db`(`-wal`, `-shm` 포함)로 복사해 둡니다. 1.x 세션·메시지와 `auth.json` 자격 증명은 OpenCode 2에서 그대로 읽힙니다.
 
 ### 2.5 확장이 사용하는 엔진 엔드포인트
 
-아래 표는 `src/client.ts`가 호출하는 엔드포인트만 정리한 것입니다. 요청·응답 필드의 전체 정의는 OpenCode 공식 명세를 따릅니다. [확인필요: 공식 명세 링크]
+아래 표는 `src/client.ts`가 호출하는 엔드포인트입니다. 대부분의 응답은 `{ data }`로 감싸져 있습니다. 확장은 `src/v2Adapter.ts`에서 이를 웹뷰가 쓰는 내부 형식으로 바꿉니다.
 
 | Method | Endpoint | 설명 |
 |---|---|---|
-| GET | `/global/health` | 엔진 준비 상태 확인 |
-| GET | `/session?scope=project&roots=true&limit=50` | 워크스페이스 세션 목록 |
-| GET | `/experimental/session?roots=true&limit=50` | 전체 프로젝트 세션 목록. 항목마다 `project: { id, name?, worktree }`가 포함되어 History 패널의 레포지토리별 묶음에 사용됩니다. 호출이 실패하면 위의 워크스페이스 목록으로 대체됩니다. |
-| GET | `/skill` | 엔진이 읽어 들인 스킬 목록. `{ name, description?, location, content }` 형태이며 `location`이 `<built-in>`이면 내장 스킬입니다. Skills 패널에서 사용합니다. |
-| GET | `/mcp` | MCP 서버 상태 맵. `{ 서버이름: { status, error? } }` 형태이고 `status`는 `connected`, `disabled`, `needs_auth`, `needs_client_registration`, `failed` 중 하나입니다. MCP Servers 패널에서 사용합니다. |
-| POST | `/session` | 세션 생성 |
-| PATCH | `/session/{id}` | 세션 권한 규칙 갱신 (`permission` 배열) |
-| DELETE | `/session/{id}` | 세션 삭제 |
-| GET | `/session/{id}/message?limit=200` | 메시지 목록 |
-| POST | `/session/{id}/prompt_async` | 프롬프트 전송 (비동기) |
-| POST | `/session/{id}/command` | 슬래시 명령 실행 |
-| POST | `/session/{id}/abort` | 진행 중 응답 중단 |
-| GET | `/agent` | 에이전트 목록 |
-| GET | `/command` | 명령 목록 |
-| GET | `/find/file?query=&limit=` | 파일 검색 |
-| GET | `/config/providers` | 제공자·모델 목록과 기본값 |
-| GET | `/permission` | 대기 중 권한 요청 |
-| POST | `/permission/{id}/reply` | 권한 응답 (`once`/`always`/`reject`) |
-| GET | `/question` | 대기 중 질문 |
-| POST | `/question/{id}/reply` | 질문 응답 (`answers: string[][]`) |
-| POST | `/question/{id}/reject` | 질문 거부 |
-| GET | `/event` | SSE 이벤트 스트림 |
+| GET | `/api/info` | 엔진 준비 상태와 버전 |
+| GET | `/api/location` | 워크스페이스의 프로젝트 ID. 세션 목록 필터에 사용 |
+| GET | `/api/session?parentID=null&project=<id>&limit=50` | 워크스페이스의 최상위 세션 목록. 저장소 밖 폴더는 `directory=<경로>`로 필터 |
+| GET | `/api/session?parentID=null&limit=50`, `/api/project` | 전체 프로젝트 세션 목록. History 패널의 저장소별 묶음에 사용 |
+| POST | `/api/session` | 세션 생성 (`{ location: { directory } }`) |
+| GET | `/api/session/{id}` | 세션 조회. 하위 에이전트 세션은 `parentID`를 가짐 |
+| PATCH | `/api/session/{id}` | 세션 권한 규칙 갱신 (`permissions` 배열) |
+| DELETE | `/api/session/{id}` | 세션 삭제 |
+| GET | `/api/session/{id}/message?limit=200&order=desc` | 메시지 목록 (최신순으로 받아 뒤집음) |
+| GET | `/api/session/{id}/inbox` | 아직 에이전트에 전달되지 않은 입력. 채팅에 **Queued**로 표시 |
+| POST | `/api/session/{id}/model` | 세션 모델 변경. 선택이 바뀐 경우에만 호출 |
+| POST | `/api/session/{id}/agent` | 세션 에이전트 변경. 선택이 바뀐 경우에만 호출 |
+| POST | `/api/session/{id}/prompt` | 프롬프트 전송 (`{ text, files }`) |
+| POST | `/api/session/{id}/command` | 슬래시 명령 실행 (`{ name, text }`) |
+| POST | `/api/session/{id}/background` | 실행 중인 하위 에이전트처럼 메인 에이전트를 붙잡고 있는 도구 호출을 백그라운드로 이동 |
+| POST | `/api/session/{id}/interrupt` | 진행 중 응답 중단 |
+| GET | `/api/session/active` | 실행 중인 세션 목록 |
+| GET | `/api/agent`, `/api/command`, `/api/skill`, `/api/mcp` | 에이전트·명령·스킬·MCP 서버 목록 |
+| GET | `/api/provider`, `/api/model`, `/api/model/default` | 제공자 이름, 모델 카탈로그, 기본 모델 |
+| GET | `/api/fs/find?query=&type=file&limit=` | `@` 파일 검색 |
+| GET | `/api/permission/request` | 대기 중 권한 요청 |
+| POST | `/api/session/{id}/permission/{requestID}/reply` | 권한 응답 (`{ decision }`, 값은 `once`·`always`·`reject`) |
+| GET | `/api/form` | 대기 중 폼(질문 도구, MCP 입력 요청). 질문 카드로 표시 |
+| POST | `/api/session/{id}/form/{formID}/reply` | 질문 응답 (`{ answer: { q0: "Blue" } }`) |
+| DELETE | `/api/session/{id}/form/{formID}` | 질문 건너뛰기 |
+| GET | `/api/event` | SSE 이벤트 스트림 |
+
+엔진은 시작 직후, 폴더의 플러그인이 활성화될 때까지 일부 요청에 HTTP 503을 돌려줍니다. 카탈로그(에이전트·모델)도 나중에 채웁니다. 그래서 확장은 GET 요청의 503을 최대 약 10초 동안 다시 시도합니다. `agent.updated`·`model.updated` 같은 이벤트를 받으면 목록을 다시 읽습니다.
 
 프롬프트 전송 요청 예시:
 
 ```json
 {
-  "parts": [
-    { "type": "text", "text": "이 함수를 설명해 줘" },
-    { "type": "file", "mime": "text/plain", "filename": "src/server.ts", "url": "file:///C:/work/proj/src/server.ts" }
-  ],
-  "model": { "providerID": "anthropic", "modelID": "claude-sonnet-5" },
-  "variant": "high",
-  "agent": "build"
+  "text": "이 함수를 설명해 줘",
+  "files": [
+    { "uri": "file:///C:/work/proj/src/server.ts", "name": "src/server.ts" },
+    { "uri": "data:text/plain;base64,ZXhhbXBsZQ==", "name": "src/server.ts#L10-20" }
+  ]
 }
 ```
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| `parts` | array | 예 | `text` 또는 `file` 파트. 선택 영역은 `data:` URL과 `source.text` 범위로 전달 |
-| `model` | object | 아니오 | 생략 시 OpenCode 기본 모델 |
-| `variant` | string | 아니오 | 사고 강도. 모델의 `variants` 키 중 하나 |
-| `agent` | string | 아니오 | primary 에이전트 이름 |
+| `text` | string | 예 | 메시지 본문 |
+| `files` | array | 아니오 | 첨부. `@` 파일은 `file://` URI, 편집기 선택 영역과 이미지는 `data:` URL |
 
-권한 규칙(PATCH `/session/{id}`) 예시. 권한 모드 `plan`에 해당합니다.
+OpenCode 2 프롬프트에는 모델·에이전트 필드가 없습니다. 피커에서 고른 모델·사고 강도·에이전트가 세션의 현재 값과 다를 때만 확장이 `POST /model`, `POST /agent`를 먼저 보냅니다.
+
+권한 규칙(PATCH `/api/session/{id}`) 예시입니다. 권한 모드 `plan`에 해당합니다. 셸 도구의 권한 이름은 `shell`입니다(1.x에서는 `bash`).
 
 ```json
 {
-  "permission": [
-    { "permission": "edit", "pattern": "*", "action": "deny" },
-    { "permission": "bash", "pattern": "*", "action": "ask" }
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "deny" },
+    { "action": "shell", "resource": "*", "effect": "ask" }
   ]
 }
 ```
 
-SSE 이벤트는 `data:` 줄의 JSON이며 `{ type, properties }` 형태입니다. `payload`로 감싸진 경우도 처리합니다. 확장이 사용하는 이벤트 타입은 `session.*`, `permission.asked`, `question.asked`, `question.replied`, `question.rejected`, `server.connected`입니다.
+SSE 이벤트는 `data:` 줄의 JSON이며 `{ id, type, data }` 형태입니다. 확장은 `src/v2Events.ts`에서 다음 이벤트를 웹뷰용 메시지·파트 이벤트로 바꿉니다.
+
+| 이벤트 | 용도 |
+|---|---|
+| `session.step.*`, `session.text.*`, `session.reasoning.*`, `session.tool.*`, `session.retry.scheduled` | 응답 스트리밍 |
+| `session.inbox.enqueued`, `session.inbox.delivered`, `session.inbox.cancelled` | **Queued** 표시 |
+| `session.execution.started`, `.succeeded`, `.interrupted`, `.failed` | 실행 상태와 오류 |
+| `session.created`, `session.renamed`, `session.deleted` | 세션 목록 갱신, 하위 에이전트 세션 추적 |
+| `session.compaction.ended` | 압축 후 대화 다시 불러오기 |
+| `permission.asked`, `permission.replied` | 권한 카드 |
+| `form.created`, `form.replied`, `form.cancelled` | 질문 카드 |
+| `agent.updated`, `model.updated`, `provider.updated`, `command.updated`, `skill.updated`, `mcp.status.changed` | 목록 다시 읽기 |
 
 ## 3. 연동 예제
 
-내장 엔진과 동일한 방식으로 엔진을 직접 띄우고 세션을 만드는 예제입니다. 저장소의 `scripts/smoke-server.mjs`와 같은 흐름입니다. 값은 모두 예시입니다.
+내장 엔진과 같은 방식으로 엔진을 직접 띄우고 세션을 만드는 예제입니다. 저장소의 `scripts/smoke-server.mjs`는 같은 흐름을 확장의 `OpenCodeClient`로 실행합니다. `scripts/e2e-v2.mjs`는 무료 모델로 도구 호출, 질문, 권한, 하위 에이전트 실행 중 메시지 전달까지 확인합니다(네트워크 필요). 값은 모두 예시입니다.
 
 ```javascript
 // Node.js 20 이상. 값은 예시입니다.
@@ -148,29 +162,26 @@ const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("bas
 const workspace = "C:\\work\\proj"      // 예시 경로
 
 const child = spawn("bin/win32-x64/opencode.exe",
-  ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--log-level", "ERROR"],
+  ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--log-level", "error"],
   { cwd: workspace, env: { ...process.env, OPENCODE_SERVER_PASSWORD: password } })
 
-const headers = {
-  authorization,
-  "content-type": "application/json",
-  "x-opencode-directory": encodeURIComponent(workspace),
-}
+const headers = { authorization, "content-type": "application/json" }
 
 for (let i = 0; i < 100; i++) {
   try {
-    const health = await (await fetch(`${baseUrl}/global/health`, { headers })).json()
-    if (health.healthy) break
+    if ((await fetch(`${baseUrl}/api/info`, { headers })).ok) break
   } catch {}
   await new Promise((r) => setTimeout(r, 100))
 }
 
-const session = await (await fetch(`${baseUrl}/session`, { method: "POST", headers, body: "{}" })).json()
+const { data: session } = await (await fetch(`${baseUrl}/api/session`, {
+  method: "POST", headers, body: JSON.stringify({ location: { directory: workspace } }),
+})).json()
 console.log("session id:", session.id)
 
-await fetch(`${baseUrl}/session/${session.id}/prompt_async`, {
+await fetch(`${baseUrl}/api/session/${session.id}/prompt`, {
   method: "POST", headers,
-  body: JSON.stringify({ parts: [{ type: "text", text: "hello" }] }),
+  body: JSON.stringify({ text: "hello" }),
 })
 
 child.kill()
@@ -178,7 +189,7 @@ child.kill()
 
 ## 4. 오류 코드
 
-확장은 엔진 응답의 `data.message` 또는 `message` 필드를 오류 알림으로 표시합니다. 확장 자체가 생성하는 오류는 다음과 같습니다.
+확장은 엔진 응답의 `data.message`, `error.message` 또는 `message` 필드를 오류 알림으로 표시하고, 실패한 요청을 `(GET /api/... → HTTP <status>)` 형태로 덧붙입니다. 확장 자체가 생성하는 오류는 다음과 같습니다.
 
 | 코드/메시지 | 의미 | 발생 원인 | 클라이언트 조치 |
 |---|---|---|---|
@@ -186,10 +197,11 @@ child.kill()
 | `This extension package does not contain an OpenCode engine for <target>` | 플랫폼 불일치 | 다른 OS·아키텍처용 VSIX 설치 | 맞는 VSIX 설치 |
 | `The configured OpenCode executable does not exist: <path>` | 재정의 경로 오류 | `binaryPath` 설정 잘못됨 | 설정 수정 또는 비우기 |
 | `Bundled OpenCode engine exited with code <n>` | 엔진 조기 종료 | 실행 차단, 손상된 실행 파일 등 | 출력 채널 로그 확인 |
-| `Bundled OpenCode engine did not become ready: <detail>` | 기동 시간 초과(20초) | 헬스체크 실패 | 로그 확인, 보안 SW·포트 점검 |
-| `Health check returned HTTP <status>` | 헬스체크 비정상 응답 | 인증 불일치 등 | 로그 확인 후 VS Code 재시작 |
+| `Bundled OpenCode engine did not become ready: <detail>` | 기동 시간 초과(20초) | `/api/info` 응답 없음 | 로그 확인, 보안 SW·포트 점검 |
+| `Health check returned HTTP <status>` | 준비 확인 비정상 응답 | 인증 불일치 등 | 로그 확인 후 VS Code 재시작 |
 | `Event stream failed with HTTP <status>` | SSE 연결 실패 | 엔진 재시작 중 | 자동으로 0.75초 후 재연결 |
-| `OpenCode API returned HTTP <status>` | 엔진 오류 응답(본문 없음) | 요청 오류 | 로그 확인 |
+| `OpenCode API returned <method> <route> → HTTP <status>` | 엔진 오류 응답(본문 없음) | 요청 오류 | 로그 확인 |
+| `This permission request is no longer pending.` / `This question is no longer pending.` | 이미 처리된 요청 | 다른 창이나 자동 승인이 먼저 응답 | 별도 조치 불필요 |
 | 엔진 오류 코드 전체 목록 | [확인필요: OpenCode 공식 오류 코드 표] | | |
 
 ---

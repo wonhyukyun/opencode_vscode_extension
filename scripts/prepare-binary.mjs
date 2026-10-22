@@ -5,7 +5,7 @@ import process from "node:process"
 
 const target = process.argv.find((value) => value.startsWith("--target="))?.split("=")[1] ?? "win32-x64"
 const packages = {
-  "win32-x64": ["opencode-windows-x64-baseline", "opencode.exe"],
+  "win32-x64": ["@opencode/cli-windows-x64-baseline", "opencode.exe"],
 }
 
 const selected = packages[target]

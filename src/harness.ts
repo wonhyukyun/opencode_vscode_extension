@@ -38,7 +38,7 @@ export function shellFamily(shell: string): HarnessShell {
 }
 
 /**
- * The shell the engine's bash tool will run, mirroring its own choice: the configured shell, then
+ * The shell the engine's shell tool will run, mirroring its own choice: the configured shell, then
  * $SHELL, then on Windows pwsh, Windows PowerShell and Git Bash in that order.
  */
 export function resolveHarnessShell(configured: string | undefined, env: ShellEnvironment): HarnessShell {
@@ -61,7 +61,7 @@ export function resolveHarnessShell(configured: string | undefined, env: ShellEn
 const RESPONSE_FORMAT = `## Response format
 Every response must contain:
 1. A THOUGHT section explaining your reasoning and what you are trying to accomplish.
-2. Exactly ONE bash tool call with ONE command.`
+2. Exactly ONE shell tool call with ONE command.`
 
 const WORKFLOW = `## Recommended workflow
 1. Analyze the codebase by finding and reading the relevant files.
@@ -72,7 +72,7 @@ const WORKFLOW = `## Recommended workflow
 6. When the task is complete, reply with a short summary of what you changed and make no tool call.`
 
 const BASH_PROMPT = `You are a helpful assistant that interacts with a computer shell to solve programming tasks.
-You are running inside the Mini-SWE-V2 harness: the bash tool is the only tool you have, and it runs bash.
+You are running inside the Mini-SWE-V2 harness: the shell tool is the only tool you have, and it runs bash.
 
 ${RESPONSE_FORMAT} Chain dependent steps with && or ||.
 
@@ -105,7 +105,7 @@ function powershellPrompt(shell: "powershell" | "pwsh"): string {
     ? "Set-Content -Encoding utf8 writes UTF-8 without a BOM."
     : "Set-Content -Encoding utf8 adds a BOM in 5.1; use [IO.File]::WriteAllText($path, $text) when a BOM would break the file."
   return `You are a helpful assistant that interacts with a computer shell to solve programming tasks.
-You are running inside the Mini-SWE-V2 harness: the bash tool is the only tool you have, and it runs ${name}, not bash.
+You are running inside the Mini-SWE-V2 harness: the shell tool is the only tool you have, and it runs ${name}, not bash.
 Write every command in PowerShell syntax.
 
 ${RESPONSE_FORMAT} ${chain}
@@ -141,15 +141,19 @@ export function miniSwePrompt(shell: HarnessShell): string {
   return shell === "bash" ? BASH_PROMPT : powershellPrompt(shell)
 }
 
-/** The engine agent definition for the harness. */
+/** The engine agent definition for the harness, in the OpenCode 2 `agents` config shape. */
 export function miniSweAgentConfig(stepLimit: number, shell: HarnessShell = "bash"): Record<string, unknown> {
   const label = shell === "bash" ? "bash" : shell === "pwsh" ? "PowerShell 7+" : "Windows PowerShell"
   const agent: Record<string, unknown> = {
     description: `Mini-SWE-V2 harness: solves tasks through the shell only (${label}), one command per step in a fresh process.`,
     mode: "all",
-    prompt: miniSwePrompt(shell),
-    // Shell only. Bash asks by default; the session's permission mode decides beyond that.
-    permission: { "*": "deny", bash: "ask", doom_loop: "ask" },
+    system: miniSwePrompt(shell),
+    // Shell only. The engine appends these after its defaults and the last match wins, so the
+    // deny-all overrides them; the shell asks, and the session's permission mode decides beyond that.
+    permissions: [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "shell", resource: "*", effect: "ask" },
+    ],
   }
   if (Number.isFinite(stepLimit) && stepLimit > 0) agent.steps = Math.floor(stepLimit)
   return agent
@@ -184,10 +188,10 @@ export function engineConfigContent(existing: string | undefined, options: Harne
     ? base.shell
     : options.shell === "auto" ? undefined : options.shell
   const shell = resolveHarnessShell(configured, env)
-  const agents = base.agent && typeof base.agent === "object" ? (base.agent as Record<string, unknown>) : {}
+  const agents = base.agents && typeof base.agents === "object" ? (base.agents as Record<string, unknown>) : {}
   const content: Record<string, unknown> = {
     ...base,
-    agent: { [MINI_SWE_AGENT]: miniSweAgentConfig(options.stepLimit, shell), ...agents },
+    agents: { [MINI_SWE_AGENT]: miniSweAgentConfig(options.stepLimit, shell), ...agents },
   }
   if (configured) content.shell = configured
   return { content: JSON.stringify(content), shell }
@@ -195,17 +199,16 @@ export function engineConfigContent(existing: string | undefined, options: Harne
 
 /**
  * Session rules for a permission mode. The mode rules start with an allow-all that would turn the
- * harness's other tools back on, so for the harness agent every tool except bash is denied again
- * after them, while bash keeps the mode's own action.
+ * harness's other tools back on, so for the harness agent every tool except the shell is denied
+ * again after them, while the shell keeps the mode's own effect.
  */
 export function sessionPermissionRules(mode: PermissionMode, agent: string | undefined): PermissionRule[] {
   const base = PERMISSION_MODE_RULES[mode]
   if (agent !== MINI_SWE_AGENT) return base
-  const bash = [...base].reverse().find((rule) => rule.permission === "bash" && rule.pattern === "*")?.action ?? "ask"
+  const shell = [...base].reverse().find((rule) => rule.action === "shell" && rule.resource === "*")?.effect ?? "ask"
   return [
     ...base,
-    { permission: "*", pattern: "*", action: "deny" },
-    { permission: "bash", pattern: "*", action: bash },
-    { permission: "doom_loop", pattern: "*", action: "ask" },
+    { action: "*", resource: "*", effect: "deny" },
+    { action: "shell", resource: "*", effect: shell },
   ]
 }

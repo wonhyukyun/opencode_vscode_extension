@@ -470,9 +470,22 @@ window.addEventListener("message", ({ data }) => {
       state.activeSessionID = data.activeSessionID
       renderSessions()
       break
+    case "messages":
+      if (data.sessionID !== state.activeSessionID) break
+      state.messages = data.messages ?? []
+      scheduleMessageRender()
+      break
     case "providers":
       state.providers = data.providers
       renderModels()
+      break
+    case "catalog":
+      state.providers = data.providers
+      state.agents = data.agents ?? state.agents
+      state.commands = data.commands ?? state.commands
+      renderAgents()
+      renderModels()
+      renderTokens()
       break
     case "agentModels":
       state.agentModels = data.preferences
@@ -892,7 +905,7 @@ function renderMessages(): void {
     })
     return
   }
-  const queued = queuedMessageIDs(state.messages, state.busy)
+  const queued = queuedMessageIDs(state.messages)
   messagesElement.innerHTML = state.messages.map((message) => renderMessage(message, queued.has(message.info.id))).join("")
   if (follow.enabled) scrollToBottom()
   renderTokens()
@@ -907,7 +920,7 @@ function renderMessage(message: MessageWithParts, queued = false): string {
     .join("\n")
   return `<article class="message ${role}">
     <div class="message-header"><span>${role === "user" ? "You" : "OpenCode"}</span>${
-      queued ? '<span class="message-queued" title="Sent while OpenCode was working. It runs when the current step finishes.">Queued</span>' : ""
+      queued ? '<span class="message-queued" title="Waiting in the engine inbox. The agent reads it when its current step finishes.">Queued</span>' : ""
     }${messageModelBadge(message)}${
       plainText ? `<button class="copy-button" data-copy="${encodeURIComponent(plainText)}">Copy</button>` : ""
     }</div>
@@ -950,6 +963,13 @@ function renderPart(part: MessagePart, role: string): string {
     }
     case "retry":
       return `<div class="retry">Retrying request (attempt ${escapeHtml(String(part.attempt ?? ""))})…</div>`
+    case "compaction": {
+      const status = String(part.status ?? "completed")
+      const label = status === "running" ? "Compacting the conversation…"
+        : status === "failed" ? `Compaction failed${part.error ? `: ${String(part.error)}` : ""}`
+        : "Conversation compacted to free context"
+      return `<div class="retry">${escapeHtml(label)}</div>`
+    }
     default:
       return role === "user" ? "" : ""
   }
@@ -1017,7 +1037,8 @@ function renderPermissionDetail(permission: PermissionRequest): string {
     ? `<p class="permission-patterns">${permission.patterns.map(escapeHtml).join(", ")}</p>`
     : ""
   const command = text(meta.command)
-  if (command) return `${block(command)}${permission.permission === "bash" ? "" : patterns}`
+  // A shell request's patterns are the command itself, so listing them again adds nothing.
+  if (command) return `${block(command)}${permission.permission === "shell" || permission.permission === "bash" ? "" : patterns}`
   const diff = text(meta.diff)
   if (diff) return `<p class="permission-patterns">${escapeHtml(text(meta.filepath) || permission.patterns.join(", "))}</p>${block(diff, "diff")}`
   const url = text(meta.url)
@@ -1268,7 +1289,7 @@ function renderBusy(message?: string): void {
     : waiting ? `Waiting for your answer (${state.questions.length})`
     : message ?? (subagents ? `Subagent working (${subagents})…` : state.busy ? "Working…" : "")
   promptElement.placeholder = waiting ? "Answer the question above to continue"
-    : subagents ? "Subagent is working. Type to queue a message for the main agent"
+    : subagents ? "Subagent is working. Type to message the main agent"
     : state.busy ? "Type to queue a message (runs after the current step)"
     : "Ask OpenCode (@ file, / command)"
   element<HTMLButtonElement>("send").disabled = !connected

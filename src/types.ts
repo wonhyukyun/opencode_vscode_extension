@@ -59,6 +59,8 @@ export interface MessageInfo {
   role: "user" | "assistant"
   time: { created: number; completed?: number }
   error?: unknown
+  /** Set on user input the engine has admitted but not delivered to the agent yet. */
+  queued?: boolean
   [key: string]: unknown
 }
 
@@ -153,27 +155,29 @@ export type PromptPart =
 
 export type PermissionMode = "manual" | "acceptEdits" | "plan" | "auto"
 
+export type PermissionEffect = "allow" | "deny" | "ask"
+
+/** One engine permission rule. `action` is the tool's permission name (edit, shell, webfetch…). */
 export interface PermissionRule {
-  permission: string
-  pattern: string
-  action: "allow" | "deny" | "ask"
+  action: string
+  resource: string
+  effect: PermissionEffect
 }
 
-// The engine appends session rules on every update and the last matching rule wins, so each
-// mode must restate every permission it cares about (including "*") to override earlier modes.
-function rules(edit: "allow" | "deny" | "ask", bash: "allow" | "ask", webfetch: "allow" | "ask"): PermissionRule[] {
+// Session rules are evaluated after the agent's own rules and the last matching rule wins, so
+// each mode restates every action it cares about (including "*") to override the agent defaults.
+function rules(edit: PermissionEffect, shell: "allow" | "ask", webfetch: "allow" | "ask"): PermissionRule[] {
   const list: PermissionRule[] = [
-    { permission: "*", pattern: "*", action: "allow" },
-    { permission: "edit", pattern: "*", action: edit },
-    { permission: "bash", pattern: "*", action: bash },
-    { permission: "webfetch", pattern: "*", action: webfetch },
-    { permission: "doom_loop", pattern: "*", action: "ask" },
+    { action: "*", resource: "*", effect: "allow" },
+    { action: "edit", resource: "*", effect: edit },
+    { action: "shell", resource: "*", effect: shell },
+    { action: "webfetch", resource: "*", effect: webfetch },
   ]
-  if (edit !== "allow" || bash !== "allow") {
+  if (edit !== "allow" || shell !== "allow") {
     list.push(
-      { permission: "read", pattern: "*.env", action: "ask" },
-      { permission: "read", pattern: "*.env.*", action: "ask" },
-      { permission: "read", pattern: "*.env.example", action: "allow" },
+      { action: "read", resource: "*.env", effect: "ask" },
+      { action: "read", resource: "*.env.*", effect: "ask" },
+      { action: "read", resource: "*.env.example", effect: "allow" },
     )
   }
   return list
@@ -186,10 +190,9 @@ export const PERMISSION_MODE_RULES: Record<PermissionMode, PermissionRule[]> = {
   acceptEdits: rules("allow", "ask", "ask"),
   // Read-only: file edits are denied, shell commands still need confirmation.
   plan: rules("deny", "ask", "allow"),
-  // Everything is allowed without prompting. Some requests ignore session rules (doom_loop is
-  // evaluated against the agent's rules only, subagent sessions don't inherit these), so the
+  // Everything is allowed without prompting. Subagent sessions don't inherit these rules, so the
   // extension also answers any request that still reaches it while this mode is active.
-  auto: [{ permission: "*", pattern: "*", action: "allow" }, ...rules("allow", "allow", "allow")],
+  auto: rules("allow", "allow", "allow"),
 }
 
 export interface AgentInfo {

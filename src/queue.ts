@@ -1,36 +1,24 @@
 import type { MessageWithParts } from "./types"
 
 /**
- * User messages the engine has not started answering yet because they were sent while a reply was
- * running. A message is queued while no reply points at it and the reply before it is still going:
- * incomplete, or finished a step only to call more tools.
+ * User messages the engine has admitted but not delivered to the agent yet. The engine keeps them
+ * in the session inbox until the current step ends; they leave it as soon as the agent reads them.
  */
-export function queuedMessageIDs(messages: readonly MessageWithParts[], busy: boolean): Set<string> {
+export function queuedMessageIDs(messages: readonly MessageWithParts[]): Set<string> {
   const queued = new Set<string>()
-  if (!busy) return queued
-  const answered = new Set<string>()
-  for (const message of messages) {
-    if (message.info.role === "assistant" && typeof message.info.parentID === "string") answered.add(message.info.parentID)
-  }
-  let lastReply: MessageWithParts | undefined
-  for (const message of messages) {
-    if (message.info.role === "assistant") {
-      lastReply = message
-      continue
-    }
-    if (!lastReply || answered.has(message.info.id)) continue
-    const running = !lastReply.info.time?.completed || lastReply.info.finish === "tool-calls"
-    if (running || queued.size) queued.add(message.info.id)
-  }
+  for (const message of messages) if (message.info.role === "user" && message.info.queued) queued.add(message.info.id)
   return queued
 }
 
-/** Subagent (task tool) calls that are still running. */
+/** Tool names that delegate to a subagent: `subagent` in OpenCode 2, `task` in transcripts from 1.x. */
+const SUBAGENT_TOOLS = new Set(["subagent", "task"])
+
+/** Subagent calls that are still running. */
 export function runningSubagents(messages: readonly MessageWithParts[]): number {
   let count = 0
   for (const message of messages) {
     for (const part of message.parts) {
-      if (part.type !== "tool" || part.tool !== "task") continue
+      if (part.type !== "tool" || typeof part.tool !== "string" || !SUBAGENT_TOOLS.has(part.tool)) continue
       const status = (part.state as { status?: string } | undefined)?.status
       if (status === "running" || status === "pending") count++
     }

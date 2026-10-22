@@ -2,12 +2,15 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import * as fs from "node:fs"
 import * as net from "node:net"
+import * as os from "node:os"
 import * as path from "node:path"
 import * as vscode from "vscode"
 import { resolveBundledBinary } from "./binary"
 import { engineConfigContent, type HarnessShellSetting } from "./harness"
+import { backupV1Database, engineDataDirectory } from "./v1Backup"
 
 const START_TIMEOUT_MS = 20_000
+const V1_BACKUP_STATE = "v1DatabaseBackedUp"
 
 export class OpenCodeServer implements vscode.Disposable {
   private child: ChildProcessWithoutNullStreams | undefined
@@ -60,6 +63,7 @@ export class OpenCodeServer implements vscode.Disposable {
     )
     const configContent = engineConfig.content
 
+    await this.backupV1Database()
     this.output.appendLine(`Starting bundled OpenCode engine (${binary})`)
     if (engineConfig.shell) {
       this.output.appendLine(`Mini-SWE-V2 harness registered for ${engineConfig.shell}`)
@@ -67,7 +71,7 @@ export class OpenCodeServer implements vscode.Disposable {
         this.output.appendLine(`Mini-SWE-V2 shell "${shellSetting}" was not found or was overridden; the engine will use ${engineConfig.shell}.`)
       }
     }
-    const child = spawn(binary, ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--log-level", "WARN"], {
+    const child = spawn(binary, ["serve", "--hostname", "127.0.0.1", "--port", String(port), "--log-level", "warn"], {
       cwd: workspace,
       env: {
         ...process.env,
@@ -108,6 +112,22 @@ export class OpenCodeServer implements vscode.Disposable {
 
   get isRunning(): boolean {
     return Boolean(this.baseUrlValue && this.child && !this.child.killed)
+  }
+
+  /**
+   * OpenCode 2 migrates the 1.x database in place on first start, and 1.x cannot open it again
+   * afterwards. Copy it aside once so the user can go back to a 1.x engine with their history.
+   */
+  private async backupV1Database(): Promise<void> {
+    if (this.context.globalState.get<boolean>(V1_BACKUP_STATE)) return
+    try {
+      const backup = await backupV1Database(engineDataDirectory(process.env, os.homedir()))
+      if (backup) this.output.appendLine(`Backed up the OpenCode 1.x database to ${backup} before the OpenCode 2 engine migrates it.`)
+      await this.context.globalState.update(V1_BACKUP_STATE, true)
+    } catch (error) {
+      // A failed copy must not keep the engine from starting; it is retried on the next start.
+      this.output.appendLine(`Could not back up the OpenCode 1.x database: ${errorText(error)}`)
+    }
   }
 
   log(text: string): void {
@@ -154,7 +174,7 @@ async function waitForHealth(
   while (Date.now() - started < START_TIMEOUT_MS) {
     if (child.exitCode !== null) throw new Error(`Bundled OpenCode engine exited with code ${child.exitCode}`)
     try {
-      const response = await fetch(`${baseUrl}/global/health`, {
+      const response = await fetch(`${baseUrl}/api/info`, {
         headers: { Authorization: authorization },
         signal: AbortSignal.timeout(1_000),
       })
