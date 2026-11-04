@@ -121,6 +121,7 @@ app.innerHTML = `
       <button id="attach-image" class="link-button hidden" type="button" title="Attach image">Image</button>
       <input id="image-input" type="file" accept="image/*" multiple hidden>
       <span id="tokens" class="tokens" hidden></span>
+      <span id="subagent-count" class="subagent-count" role="status" aria-live="polite" aria-atomic="true" title="Active subagent calls delegated by this chat, including background calls" hidden></span>
       <span id="status" class="status"></span>
       <button id="debug" class="link-button" type="button" title="Dump engine log and recent SSE events to the OpenCode Integrated output channel">Debug</button>
       </div>
@@ -1281,7 +1282,12 @@ function describeWindow(window: ResolvedContextWindow): string {
 
 function renderBusy(message?: string): void {
   const waiting = state.questions.length > 0
-  const subagents = state.busy ? runningSubagents(state.messages) : 0
+  const subagents = runningSubagents(state.messages)
+  const subagentCount = element("subagent-count")
+  const subagentLabel = `Subagents: ${subagents} active`
+  if (subagentCount.textContent !== subagentLabel) subagentCount.textContent = subagentLabel
+  subagentCount.hidden = state.phase !== "ready"
+  subagentCount.classList.toggle("is-active", subagents > 0)
   element("send").classList.toggle("hidden", waiting)
   element("send").title = state.busy ? "Queue message (Enter)" : "Send (Enter)"
   element("stop").classList.toggle("hidden", !state.busy && !waiting)

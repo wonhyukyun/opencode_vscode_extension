@@ -145,6 +145,8 @@ textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
 .tokens.warn { color: var(--vscode-notificationsWarningIcon-foreground); }
 .tokens[hidden] { display: none; }
 .tokens + .status { margin-left: 0; }
+.subagent-count { flex-shrink: 0; color: var(--vscode-descriptionForeground); font-size: 10px; white-space: nowrap; }
+.subagent-count.is-active { color: var(--vscode-textLink-foreground); }
 .status { margin-left: auto; color: var(--vscode-descriptionForeground); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 @media (max-width: 260px) {
