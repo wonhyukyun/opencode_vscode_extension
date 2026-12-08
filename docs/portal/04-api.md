@@ -38,14 +38,14 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 | 이름 | 타입 | 필수 | 설명 | 예시 |
 |---|---|---|---|---|
 | `opencodeIntegrated.binaryPath` | string | 아니오 | 개발용 엔진 실행 파일 경로 재정의. 빈 값이면 내장 엔진 사용 | `C:\dev\opencode\opencode.exe` (예시) |
-| `opencodeIntegrated.defaultModel` | string | 아니오 | `provider/model` 형식 기본 모델. 해당 에이전트에 고른 모델이 아직 없을 때 사용합니다. 설정을 고치면 즉시 적용됩니다. 빈 값이면 OpenCode 기본값 | `anthropic/claude-sonnet-5` (예시) |
+| `opencodeIntegrated.defaultModel` | string | 아니오 | `provider/model` 형식 기본 모델. 해당 에이전트에 고른 모델이 아직 없을 때 사용합니다. 설정을 고치면 즉시 적용됩니다. 빈 값이면 OpenCode 기본값 | `lig-ai-gateway/large` (예시) |
 | `opencodeIntegrated.subagents.deliverWhileRunning` | boolean | 아니오 | 메인 에이전트가 하위 에이전트(subagent)를 기다리는 동안 메시지를 보내면, 하위 에이전트를 백그라운드로 옮겨 메인 에이전트가 메시지를 바로 읽게 합니다. 하위 에이전트는 계속 작업하고 끝나면 결과를 알립니다. 기본값 `true` | `false` (예시) |
 
 `settings.json` 예시:
 
 ```json
 {
-  "opencodeIntegrated.defaultModel": "anthropic/claude-sonnet-5"
+  "opencodeIntegrated.defaultModel": "lig-ai-gateway/large"
 }
 ```
 

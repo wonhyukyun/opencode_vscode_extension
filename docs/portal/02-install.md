@@ -9,9 +9,9 @@
 | OS | Windows x64 | `[Environment]::Is64BitOperatingSystem` (PowerShell, `True`면 정상) |
 | VS Code | 1.94.0 이상 | `code --version` |
 | 권한 | 사용자 계정으로 확장 설치 가능 | 별도 관리자 권한 불필요 [확인필요: 사내 정책] |
-| 네트워크 | 확장 자체는 `127.0.0.1` 임시 포트만 사용. 모델 제공자 API 접근 경로 | [확인필요: 제공자 URL·프록시 정책] |
+| 네트워크 | 확장 자체는 `127.0.0.1` 임시 포트만 사용. 모델은 사내 AI 게이트웨이 `http://ais.ligdefenseaerospace.com/ai_infra/llm_api/gateway/router/v1`에 접속 | [확인필요: 프록시 정책] |
 | 배포 파일 | `opencode-integrated-0.1.0-win32-x64.vsix` | 「다운로드」 페이지 참고 |
-| 모델 제공자 자격 증명 | OpenCode 설정(`opencode.json`) 또는 OpenCode 자격 증명 저장소에 등록 | [확인필요: 사내 표준 제공자 등록 절차] |
+| 모델 제공자 자격 증명 | AI 게이트웨이에서 발급받은 API 키 (3.3 절차로 등록) | `$env:LIG_AI_GATEWAY_API_KEY` 값이 있으면 정상 |
 
 ## 3. 설치 절차
 
@@ -36,8 +36,36 @@
 
 ### 3.3 모델 제공자 구성
 
-1. OpenCode 설정 파일 `opencode.json`에 사용할 제공자와 모델을 등록합니다. [확인필요: 사내 표준 설정 예시]
-2. 자격 증명이 필요한 제공자는 OpenCode CLI 또는 설정 파일로 등록합니다. 확장은 자격 증명을 관리하지 않습니다.
+사내 AI 게이트웨이(router)의 `large`, `medium` 모델을 씁니다. API 키는 설정 파일에 적지 않고 사용자 환경 변수로 넣습니다.
+
+1. AI 게이트웨이에서 발급받은 API 키를 사용자 환경 변수 `LIG_AI_GATEWAY_API_KEY`에 저장합니다.
+   ```powershell
+   [Environment]::SetEnvironmentVariable('LIG_AI_GATEWAY_API_KEY', '<발급받은 키>', 'User')
+   ```
+2. `%USERPROFILE%\.config\opencode\opencode.json`을 만들고 아래 내용을 넣습니다. 이미 파일이 있으면 `model`과 `provider` 항목만 추가합니다.
+   ```json
+   {
+     "$schema": "https://opencode.ai/config.json",
+     "model": "lig-ai-gateway/large",
+     "provider": {
+       "lig-ai-gateway": {
+         "npm": "@ai-sdk/openai-compatible",
+         "name": "LIG AI Gateway",
+         "options": {
+           "baseURL": "http://ais.ligdefenseaerospace.com/ai_infra/llm_api/gateway/router/v1",
+           "apiKey": "{env:LIG_AI_GATEWAY_API_KEY}"
+         },
+         "models": {
+           "large": { "name": "large", "limit": { "context": 1048576, "output": 16000 } },
+           "medium": { "name": "medium", "limit": { "context": 160000, "output": 16000 } }
+         }
+       }
+     }
+   }
+   ```
+3. VS Code를 완전히 닫았다가 다시 엽니다. 환경 변수는 새로 시작한 VS Code부터 적용됩니다.
+
+`large`는 생각(추론) 모드가 기본으로 켜져 있습니다. 확장은 자격 증명을 따로 저장하지 않습니다.
 
 ### 3.4 (선택) 확장 설정
 
@@ -63,9 +91,10 @@
 | `Bundled OpenCode engine did not become ready` | 20초 내에 엔진 헬스체크 실패. 보안 SW 차단이나 포트 할당 실패 가능 | 출력 채널 "OpenCode Integrated" 로그를 확인합니다. 보안 SW가 `opencode.exe` 실행을 막는지 확인합니다. [확인필요: 사내 보안 SW 예외 등록 절차] |
 | `The configured OpenCode executable does not exist: <경로>` | `opencodeIntegrated.binaryPath`에 잘못된 경로 설정 | 설정값을 비우거나 올바른 경로로 수정합니다. |
 | 모델 선택 상자가 비어 있음 | OpenCode 설정에 제공자·모델 미등록 또는 자격 증명 누락 | 3.3 절차를 다시 확인합니다. |
+| 모델은 보이지만 응답 오류(401 등) | `LIG_AI_GATEWAY_API_KEY`가 비었거나 VS Code를 다시 시작하지 않음 | 3.3의 1단계와 3단계를 다시 수행합니다. |
 
 ---
 **검증 필요 목록**
 - 실측 설치 소요 시간
 - 사내 정책상 관리자 권한 필요 여부, 보안 SW 예외 등록 절차
-- 모델 제공자 URL·프록시 정책과 사내 표준 `opencode.json` 예시
+- 사내 프록시 정책

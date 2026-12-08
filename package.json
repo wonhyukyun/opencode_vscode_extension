@@ -2,7 +2,7 @@
   "name": "opencode-integrated",
   "displayName": "OpenCode Integrated",
   "description": "A fully integrated OpenCode chat experience for Visual Studio Code. No separate CLI installation required.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -263,7 +263,7 @@
         "opencodeIntegrated.defaultModel": {
           "type": "string",
           "default": "",
-          "description": "Model to preselect, in provider/model form (for example anthropic/claude-sonnet-4-5). Used when no model has been chosen yet for the selected agent. Editing this applies it right away. Leave empty to use the default OpenCode reports."
+          "description": "Model to preselect, in provider/model form (for example lig-ai-gateway/large). Used when no model has been chosen yet for the selected agent. Editing this applies it right away. Leave empty to use the default OpenCode reports."
         },
         "opencodeIntegrated.harness.miniSweV2.enabled": {
           "type": "boolean",

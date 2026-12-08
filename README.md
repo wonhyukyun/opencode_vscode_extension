@@ -25,6 +25,7 @@ Upgrading from 0.4.x: OpenCode 2 reads your existing 1.x history and provider cr
 - Views use VS Code's default left/right sidebar placement. If you manually relocate them, VS Code remembers your layout.
 - **OpenCode: Add Selection to Chat** attaches the selected editor text.
 - Models come from your OpenCode configuration (`opencode.json` and OpenCode's credential store). Configure providers with the OpenCode CLI or config file; the extension does not manage credentials.
+- Internal AI gateway: the standard `opencode.json` (router `large` / `medium`, API key read from the `LIG_AI_GATEWAY_API_KEY` user environment variable) is in `docs/portal/02-install.md`, section 3.3. Never put the key itself in `opencode.json`.
 - Select an agent and then choose its model and thinking effort. The assignment is saved per workspace and restored when you switch back to that agent, including after reopening the chat. These assignments apply to directly selected agents; configure internally invoked subagent models separately in OpenCode's agent configuration.
 - Tool permissions appear above the composer and can be allowed once, always allowed, or denied.
 - You can type while OpenCode works. A message waits in the engine inbox (shown as **Queued**) until the agent's current step ends. If the main agent is waiting on a subagent, sending a message moves the subagent to the background so the main agent reads the message right away; the subagent keeps working and reports back when it finishes. Turn this off with `opencodeIntegrated.subagents.deliverWhileRunning`.
