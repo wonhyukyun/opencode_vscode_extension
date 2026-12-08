@@ -293,6 +293,11 @@
           "minimum": 0,
           "description": "Maximum steps the mini-swe-v2 agent may take per prompt. 0 means no limit. Takes effect after reloading the window."
         },
+        "opencodeIntegrated.subagents.runInBackground": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run every subagent in the background: the main agent does not block on a subagent, and the result is delivered to it when the subagent finishes. The agent is also told to launch independent tasks together and dependent tasks one at a time, each after the previous result has arrived. The instructions take effect after reloading the window."
+        },
         "opencodeIntegrated.subagents.deliverWhileRunning": {
           "type": "boolean",
           "default": true,

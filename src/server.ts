@@ -7,6 +7,7 @@ import * as path from "node:path"
 import * as vscode from "vscode"
 import { resolveBundledBinary } from "./binary"
 import { engineConfigContent, type HarnessShellSetting } from "./harness"
+import { SUBAGENT_INSTRUCTIONS, withInstructions } from "./subagents"
 import { backupV1Database, engineDataDirectory } from "./v1Backup"
 
 const START_TIMEOUT_MS = 20_000
@@ -61,7 +62,8 @@ export class OpenCodeServer implements vscode.Disposable {
       },
       { platform: process.platform, shellEnv: process.env.SHELL, find: onPath },
     )
-    const configContent = engineConfig.content
+    const instructions = settings.get<boolean>("subagents.runInBackground", true) ? await this.writeSubagentInstructions() : undefined
+    const configContent = instructions ? withInstructions(engineConfig.content, instructions) : engineConfig.content
 
     await this.backupV1Database()
     this.output.appendLine(`Starting bundled OpenCode engine (${binary})`)
@@ -127,6 +129,21 @@ export class OpenCodeServer implements vscode.Disposable {
     } catch (error) {
       // A failed copy must not keep the engine from starting; it is retried on the next start.
       this.output.appendLine(`Could not back up the OpenCode 1.x database: ${errorText(error)}`)
+    }
+  }
+
+  /** Writes the subagent rules where the engine can read them as an instruction file. */
+  private async writeSubagentInstructions(): Promise<string | undefined> {
+    const directory = this.context.globalStorageUri.fsPath
+    const file = path.join(directory, "subagent-instructions.md")
+    try {
+      await fs.promises.mkdir(directory, { recursive: true })
+      await fs.promises.writeFile(file, SUBAGENT_INSTRUCTIONS, "utf8")
+      return file
+    } catch (error) {
+      // The engine still starts; subagents are backgrounded, only the ordering rules are missing.
+      this.output.appendLine(`Could not write the subagent instructions: ${errorText(error)}`)
+      return undefined
     }
   }
 

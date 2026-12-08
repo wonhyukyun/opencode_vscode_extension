@@ -47,6 +47,13 @@ webview keeps its rendering, reducer, token and context-window logic.
    the parent's inbox. With `opencodeIntegrated.subagents.deliverWhileRunning` (default on) the
    extension calls `POST /api/session/{id}/background`, so the main agent reads the message right
    away while the subagent keeps working and reports back when it finishes.
+   With `opencodeIntegrated.subagents.runInBackground` (default on) the extension does not wait for
+   a message: `SubagentBackgrounder` (`src/subagents.ts`) calls the same route as soon as a
+   subagent the model called without `background: true` has its child session, so the result always
+   arrives later as a synthetic input. The engine also gets an instruction file (config
+   `instructions`, written to the extension's global storage) that tells the agent to pass
+   `background: true`, to launch independent tasks together, and to launch a task that depends on
+   another only after that one's result has arrived.
 7. **Harness and permission modes.** Re-express the mode rules and the Mini-SWE-V2 agent in v2
    terms (`shell` instead of `bash`; `doom_loop` no longer exists).
 8. **Tests, smoke test, docs, version 0.5.0.**
