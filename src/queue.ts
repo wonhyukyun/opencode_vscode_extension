@@ -13,15 +13,22 @@ export function queuedMessageIDs(messages: readonly MessageWithParts[]): Set<str
 /** Tool names that delegate to a subagent: `subagent` in OpenCode 2, `task` in transcripts from 1.x. */
 const SUBAGENT_TOOLS = new Set(["subagent", "task"])
 
-/** Subagent calls that are still running. */
-export function runningSubagents(messages: readonly MessageWithParts[]): number {
-  let count = 0
+/**
+ * Subagents that are still working: calls the agent is waiting on, and calls that already returned
+ * because the subagent runs in the background, for as long as its child session is in
+ * `busySessions`.
+ */
+export function runningSubagents(messages: readonly MessageWithParts[], busySessions: ReadonlySet<string> = new Set()): number {
+  const running = new Set<string>()
   for (const message of messages) {
     for (const part of message.parts) {
       if (part.type !== "tool" || typeof part.tool !== "string" || !SUBAGENT_TOOLS.has(part.tool)) continue
-      const status = (part.state as { status?: string } | undefined)?.status
-      if (status === "running" || status === "pending") count++
+      const state = part.state as { status?: string; metadata?: { sessionID?: unknown } } | undefined
+      const child = typeof state?.metadata?.sessionID === "string" ? state.metadata.sessionID : undefined
+      const waiting = state?.status === "running" || state?.status === "pending"
+      // A continued subagent has several calls for one child session; it is still one subagent.
+      if (waiting || (child && busySessions.has(child))) running.add(child ?? part.id)
     }
   }
-  return count
+  return running.size
 }

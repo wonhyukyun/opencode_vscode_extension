@@ -31,4 +31,12 @@ describe("running subagents", () => {
     message.parts = [tool("subagent", "running"), tool("subagent", "completed"), tool("task", "pending"), tool("shell", "running")]
     assert.equal(runningSubagents([message]), 2)
   })
+  it("counts a background subagent while its child session runs", () => {
+    const message = reply("a1")
+    const background = (id: string, child: string) => ({ ...tool("subagent", "completed"), id, state: { status: "completed", metadata: { sessionID: child, status: "running" } } })
+    message.parts = [background("p1", "c1"), background("p2", "c2"), background("p3", "c1")]
+    assert.equal(runningSubagents([message]), 0)
+    assert.equal(runningSubagents([message], new Set(["c1", "c2"])), 2)
+    assert.equal(runningSubagents([message], new Set(["c2"])), 1)
+  })
 })

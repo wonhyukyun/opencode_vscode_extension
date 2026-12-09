@@ -1,6 +1,6 @@
 # OpenCode Integrated
 
-OpenCode Integrated is a terminal-free VS Code client for OpenCode. It packages the OpenCode 2 engine (2.1.2) inside the extension and presents chat, streaming responses, sessions, models, editor context, tool activity, permissions, and provider sign-in in the VS Code UI.
+OpenCode Integrated is a terminal-free VS Code client for OpenCode. It packages the OpenCode 2 engine (2.4.6) inside the extension and presents chat, streaming responses, sessions, models, editor context, tool activity, permissions, and provider sign-in in the VS Code UI.
 
 ## Install
 
@@ -29,8 +29,8 @@ Upgrading from 0.4.x: OpenCode 2 reads your existing 1.x history and provider cr
 - Installer: `npm run package` also builds `artifacts/<name>-<version>-win32-x64-setup.zip` (VSIX + `installer/install.bat` + `installer/install.ps1`). `install.bat` opens a window that asks for the API key, stores it in `LIG_AI_GATEWAY_API_KEY`, merges the gateway provider into `opencode.json` (with a backup) and installs the VSIX. `install.bat -NoUI` does the same in the console. `npm run package-setup` rebuilds only the zip.
 - Select an agent and then choose its model and thinking effort. The assignment is saved per workspace and restored when you switch back to that agent, including after reopening the chat. These assignments apply to directly selected agents; configure internally invoked subagent models separately in OpenCode's agent configuration.
 - Tool permissions appear above the composer and can be allowed once, always allowed, or denied.
-- You can type while OpenCode works. A message waits in the engine inbox (shown as **Queued**) until the agent's current step ends. If the main agent is waiting on a subagent, sending a message moves the subagent to the background so the main agent reads the message right away; the subagent keeps working and reports back when it finishes. Turn this off with `opencodeIntegrated.subagents.deliverWhileRunning`.
-- Subagents run in the background: the main agent does not block on a subagent, and the result is delivered to it when the subagent finishes. The agent is told to launch independent tasks together and dependent tasks one at a time, each after the previous result has arrived. Turn this off with `opencodeIntegrated.subagents.runInBackground`; a subagent then blocks the main agent until it returns, unless you send a message.
+- You can type while OpenCode works. A message waits in the engine inbox (shown as **Queued**) until the agent's current step ends.
+- Subagents run in the background: the main agent does not block on a subagent, and the result is delivered to it when the subagent finishes. **Subagents: N active** under the composer counts the subagents still working, including after the main agent has ended its turn. The agent is told to use subagents when you ask for them and whenever a request splits into independent tasks, to launch independent tasks together, and to run dependent tasks one at a time, each after the previous result has arrived. Turn these instructions off with `opencodeIntegrated.subagents.instructions`. The `mini-swe-v2` agent is shell-only and cannot delegate.
 - Agent questions show an explicit **Waiting for your answer** status. Select an answer or use **Other**, then **Send answer**; single-choice questions have no preselected answer. **Skip without answering** rejects the question.
 - Question drafts survive incoming events and switching conversations in the same chat view. Failed submissions retain the question and answer for retry. Reconnecting reloads pending questions, permissions and execution status.
 - Question tool messages display readable questions and responses in the conversation history, using the engine's saved tool output.

@@ -21,4 +21,4 @@ Run OpenCode as a self-contained VS Code experience: no separately installed CLI
 - [x] Implement sessions, model selection, permissions, questions, and provider connection.
 - [x] Add unit tests and package the Windows x64 VSIX.
 - [x] Smoke-test the bundled engine and document remaining platform release work.
-- [x] Move to the OpenCode 2 engine (2.1.2): v2 API client, v2 → internal message/event conversion, one-time v1 database backup, subagent backgrounding on send (see `docs/v2-migration.md`).
+- [x] Move to the OpenCode 2 engine (2.1.2, now 2.4.6): v2 API client, v2 → internal message/event conversion, one-time v1 database backup, subagent backgrounding on send (see `docs/v2-migration.md`).

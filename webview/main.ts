@@ -51,6 +51,8 @@ interface ViewState extends EventState {
   /** The opencodeIntegrated.defaultModel setting, in provider/model form. */
   defaultModel: string
   phase: "starting" | "ready"
+  /** Sessions the engine is running, which is how a background subagent shows as active. */
+  busySessions: Set<string>
 }
 
 interface Suggestion {
@@ -79,6 +81,7 @@ const state: ViewState = {
   defaultModel: "",
   busy: false,
   phase: "starting",
+  busySessions: new Set(),
 }
 
 const app = document.getElementById("app")!
@@ -475,6 +478,10 @@ window.addEventListener("message", ({ data }) => {
       if (data.sessionID !== state.activeSessionID) break
       state.messages = data.messages ?? []
       scheduleMessageRender()
+      break
+    case "busySessions":
+      state.busySessions = new Set(data.sessionIDs)
+      renderBusy()
       break
     case "providers":
       state.providers = data.providers
@@ -1282,7 +1289,7 @@ function describeWindow(window: ResolvedContextWindow): string {
 
 function renderBusy(message?: string): void {
   const waiting = state.questions.length > 0
-  const subagents = runningSubagents(state.messages)
+  const subagents = runningSubagents(state.messages, state.busySessions)
   const subagentCount = element("subagent-count")
   const subagentLabel = `Subagents: ${subagents} active`
   if (subagentCount.textContent !== subagentLabel) subagentCount.textContent = subagentLabel

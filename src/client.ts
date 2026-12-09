@@ -168,7 +168,7 @@ export class OpenCodeClient {
       this.data<V2InboxItem[]>(`/api/session/${id}/inbox`).catch((): V2InboxItem[] => []),
     ])
     const transcript = toTranscript(sessionID, messages, inbox)
-    this.translator.seed(sessionID, transcript)
+    this.translator.seed(transcript)
     return transcript
   }
 
@@ -186,20 +186,6 @@ export class OpenCodeClient {
       method: "POST",
       body: JSON.stringify({ name: command, text: args }),
     })
-  }
-
-  /**
-   * Moves the session's blocking tool calls (a foreground subagent, a long shell command) to the
-   * background, so input waiting in the inbox reaches the agent now. The work keeps running and
-   * reports back when it finishes.
-   */
-  background(sessionID: string): Promise<boolean> {
-    return this.request(`/api/session/${encodeURIComponent(sessionID)}/background`, { method: "POST" })
-  }
-
-  /** Subagent calls the session is still waiting on, from the event stream. */
-  runningSubagents(sessionID: string): number {
-    return this.translator.runningSubagents(sessionID)
   }
 
   async agents(): Promise<AgentInfo[]> {

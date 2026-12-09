@@ -1,7 +1,7 @@
 // End-to-end check against the bundled engine with a live (free) model: drives the extension's API
 // client and event reducer through a tool call, a question, a permission prompt, a message sent
-// while a foreground subagent runs, subagents moved to the background as they start, and dependent
-// subagent tasks run in order. Needs network access. Model: E2E_MODEL (provider/model).
+// while a subagent runs, the active-subagent count of a background subagent, independent subagent
+// tasks launched together, and dependent subagent tasks run in order. Needs network access. Model: E2E_MODEL (provider/model).
 import { spawn } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
@@ -19,14 +19,14 @@ await writeFile(path.join(workspace, "notes.txt"), "hello\nworld\n")
 const bundle = path.join(root, "e2e-client.mjs")
 await build({
   stdin: {
-    contents: 'export { OpenCodeClient } from "./src/client"; export { applyOpenCodeEvent } from "./src/eventReducer"; export { PERMISSION_MODE_RULES } from "./src/types"; export { SUBAGENT_INSTRUCTIONS, SubagentBackgrounder, withInstructions } from "./src/subagents"',
+    contents: 'export { OpenCodeClient } from "./src/client"; export { applyOpenCodeEvent } from "./src/eventReducer"; export { PERMISSION_MODE_RULES } from "./src/types"; export { BusySessions, SUBAGENT_INSTRUCTIONS, withInstructions } from "./src/subagents"; export { runningSubagents } from "./src/queue"',
     resolveDir: process.cwd(),
     loader: "ts",
   },
   bundle: true, platform: "node", format: "esm", outfile: bundle, logLevel: "silent",
 })
-const { OpenCodeClient, applyOpenCodeEvent, PERMISSION_MODE_RULES, SUBAGENT_INSTRUCTIONS, SubagentBackgrounder, withInstructions } = await import(pathToFileURL(bundle).href)
-// What OpenCodeServer.start does when opencodeIntegrated.subagents.runInBackground is on.
+const { OpenCodeClient, applyOpenCodeEvent, PERMISSION_MODE_RULES, BusySessions, SUBAGENT_INSTRUCTIONS, withInstructions, runningSubagents } = await import(pathToFileURL(bundle).href)
+// What OpenCodeServer.start does when opencodeIntegrated.subagents.instructions is on.
 const instructions = path.join(root, "subagent-instructions.md")
 await writeFile(instructions, SUBAGENT_INSTRUCTIONS)
 
@@ -54,9 +54,9 @@ const states = new Map()
 const controller = new AbortController()
 /** Child sessions per parent, with when each started and finished. */
 const children = new Map()
-const backgrounder = new SubagentBackgrounder()
-/** Sessions whose foreground subagents are moved to the background as ChatViewProvider.onEvent does. */
-const autoBackground = new Set()
+/** Running sessions, tracked as ChatViewProvider.onEvent does for the Subagents count. */
+const busy = new BusySessions()
+const activeSubagents = (sessionID) => runningSubagents(states.get(sessionID)?.messages ?? [], new Set(busy.ids()))
 
 try {
   await waitForServer()
@@ -72,14 +72,9 @@ try {
     if (event.type === "session.status" && event.properties.status?.type === "idle") {
       for (const list of children.values()) for (const item of list) if (item.id === sessionID) item.finished ??= Date.now()
     }
-    const blocked = backgrounder.sessionToBackground(event)
-    if (blocked && autoBackground.has(blocked)) {
-      backgrounded.push(blocked)
-      void client.background(blocked).catch((error) => log(`  background failed: ${error.message}`))
-    }
+    busy.apply(event)
     for (const listener of listeners) listener(event)
   }, controller.signal)
-  const backgrounded = []
   await client.providers()
 
   const run = async (name, scenario) => {
@@ -133,43 +128,54 @@ try {
     if (!String(shell?.state?.output ?? "").includes("e2e-permission-ok")) throw new Error("shell output missing")
   })
 
-  await run("message during a foreground subagent reaches the main agent", async () => {
+  await run("a message sent while a subagent runs reaches the main agent", async () => {
     const session = await client.createSession()
-    await client.sendPrompt(session.id, [{ type: "text", text: "Use the subagent tool (agent: general, not in the background) with the prompt: 'Run the shell command `sleep 40 && echo slept` and report its output.' Then report the result." }], model)
-    await until(() => client.runningSubagents(session.id) > 0, 120_000, "subagent never started")
+    await client.sendPrompt(session.id, [{ type: "text", text: "Use the subagent tool (agent: general) with the prompt: 'Run the shell command `sleep 40 && echo slept` and report its output.' When its result arrives, report it." }], model)
+    await until(() => (children.get(session.id) ?? []).length > 0, 120_000, "subagent never started")
     await new Promise((resolve) => setTimeout(resolve, 3000))
     log("  subagent running; sending a message to the main agent")
     const before = states.get(session.id).messages.length
     await client.sendPrompt(session.id, [{ type: "text", text: "Meanwhile: what is 2+2? Answer with just the number." }], model)
-    // What ChatViewProvider.send does when the subagent setting is on.
-    if (client.runningSubagents(session.id) > 0) await client.background(session.id)
     const sent = Date.now()
     await until(() => states.get(session.id).messages.slice(before).some((message) =>
       message.info.role === "assistant" && message.parts.some((part) => part.type === "text" && /\b4\b/.test(String(part.text)))), 60_000, "main agent did not answer while the subagent ran")
     const waited = (Date.now() - sent) / 1000
-    if (waited > 35) throw new Error(`answer took ${waited}s, so it waited for the subagent`)
+    if (children.get(session.id)[0].finished) throw new Error(`answer took ${waited}s, so it waited for the subagent`)
     log(`  main agent answered ${waited.toFixed(1)}s after the message, before the subagent finished`)
     const queued = states.get(session.id).messages.filter((message) => message.info.queued)
     if (queued.length) throw new Error("a delivered message is still marked queued")
   })
 
-  await run("a foreground subagent is moved to the background and its result arrives later", async () => {
+  await run("a background subagent counts as active until it finishes, and its result arrives later", async () => {
     const session = await client.createSession()
-    autoBackground.add(session.id)
-    await client.sendPrompt(session.id, [{ type: "text", text: "Use the subagent tool (agent: general, do not set background) with the prompt: 'Run the shell command `sleep 40 && echo slept` and report its output.' When its result arrives, report it." }], model)
+    await client.sendPrompt(session.id, [{ type: "text", text: "Use the subagent tool (agent: general) with the prompt: 'Run the shell command `sleep 40 && echo slept` and report its output.' When its result arrives, report it." }], model)
     await until(() => (children.get(session.id) ?? []).length > 0, 120_000, "subagent never started")
     const child = children.get(session.id)[0]
     await until(() => states.get(session.id)?.busy === false || child.finished, 60_000, "main agent never ended its turn")
     if (child.finished) throw new Error("the main agent blocked until the subagent finished")
-    log(`  main agent ended its turn ${((Date.now() - child.started) / 1000).toFixed(1)}s after the subagent started (${backgrounded.includes(session.id) ? "moved by the extension" : "model set background"})`)
+    if (activeSubagents(session.id) !== 1) throw new Error(`${activeSubagents(session.id)} active subagents while one works in the background`)
+    log(`  main agent ended its turn ${((Date.now() - child.started) / 1000).toFixed(1)}s after the subagent started; 1 subagent active`)
     await until(() => child.finished, 120_000, "subagent never finished")
     await until(() => /slept/.test(lastText(session.id)) && states.get(session.id)?.busy === false, 120_000, "the result never reached the main agent")
-    log(`  result delivered ${((Date.now() - child.started) / 1000).toFixed(1)}s after the subagent started`)
+    if (activeSubagents(session.id) !== 0) throw new Error(`${activeSubagents(session.id)} active subagents after the subagent finished`)
+    log(`  result delivered ${((Date.now() - child.started) / 1000).toFixed(1)}s after the subagent started; 0 subagents active`)
+  })
+
+  await run("independent tasks are delegated to subagents launched together", async () => {
+    const session = await client.createSession()
+    await client.sendPrompt(session.id, [{ type: "text", text: "Use subagents for these two tasks. Task A: run the shell command `sleep 20 && echo A > one.txt`. Task B: run the shell command `sleep 20 && echo B > two.txt`. Tell me when both are done." }], model)
+    await until(() => (children.get(session.id) ?? []).length >= 2, 120_000, `only ${(children.get(session.id) ?? []).length} subagents were launched`)
+    const [first, second] = children.get(session.id)
+    if (first.finished && second.started > first.finished) throw new Error("the second subagent started only after the first finished")
+    await until(() => activeSubagents(session.id) === 2 || children.get(session.id).some((item) => item.finished), 30_000, "never showed 2 active subagents")
+    if (activeSubagents(session.id) !== 2) throw new Error(`${activeSubagents(session.id)} active subagents while two work`)
+    log(`  second subagent started ${((second.started - first.started) / 1000).toFixed(1)}s after the first; 2 subagents active`)
+    await until(() => children.get(session.id).every((item) => item.finished) && states.get(session.id)?.busy === false, 300_000, "the two subagents never finished")
+    for (const file of ["one.txt", "two.txt"]) await readFile(path.join(workspace, file), "utf8")
   })
 
   await run("dependent subagent tasks run one after another", async () => {
     const session = await client.createSession()
-    autoBackground.add(session.id)
     await client.sendPrompt(session.id, [{ type: "text", text: "Delegate these two tasks to subagents (agent: general), one subagent per task; do not do them yourself. Task A: run the shell command `sleep 15 && echo 21 > a.txt`. Task B: read the number in a.txt and write twice that number to b.txt. When both are done, tell me the content of b.txt." }], model)
     await until(() => (children.get(session.id) ?? []).length >= 2 && children.get(session.id).every((item) => item.finished) && states.get(session.id)?.busy === false, 300_000, "the two subagents never finished")
     const [first, second] = children.get(session.id)

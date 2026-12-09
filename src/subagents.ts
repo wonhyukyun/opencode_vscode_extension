@@ -3,21 +3,29 @@ import type { OpenCodeEvent } from "./types"
 const SUBAGENT_TOOL = "subagent"
 
 /**
- * Ambient instructions for the engine: delegate in the background, and order dependent tasks. The
- * extension also backgrounds foreground calls itself (see SubagentBackgrounder), so the first rule
- * only saves a round trip; the ordering rules are what the model has to follow on its own.
+ * Ambient instructions for the engine: when to delegate, and how to order dependent tasks. The
+ * engine runs every subagent in the background, so the model has to follow these on its own.
  */
 export const SUBAGENT_INSTRUCTIONS = `# Delegating to subagents
 
-When you delegate work with the subagent tool:
+When to delegate:
 
-- Pass \`background: true\`. The subagent runs on its own in a separate session and its result is
-  delivered to you later as a notification. Do not wait, sleep, or poll for it.
+- When the user asks for subagents, delegation, or parallel work, call the subagent tool for that
+  work. Do not do it yourself instead.
+- Without being asked, prefer subagents whenever the request splits into two or more tasks that do
+  not depend on each other: one subagent per task. Do a single small step yourself.
+- A subagent runs only if you call the subagent tool. Never say that subagents are running, or
+  that work is going on in parallel, unless you made those tool calls in this response.
+
+How to delegate with the subagent tool:
+
+- A subagent runs on its own in a separate session. The call returns at once and the result is
+  delivered to you later as a message. Do not wait, sleep, or poll for it.
 - Independent tasks: launch their subagents together, in the same response.
 - Dependent tasks: when a task needs the result of another one (its output, a file it creates or
-  changes, or a decision it makes), run them one at a time. Launch the first, end your response,
-  and launch the next only after the result of the first has arrived. Give the next subagent what
-  it needs from that result.
+  changes, or a decision it makes), still delegate them, but one at a time. Launch the first, end
+  your response, and launch the next only after the result of the first has arrived. Give the next
+  subagent what it needs from that result.
 - When you cannot tell whether two tasks are independent, treat them as dependent.
 `
 
@@ -44,29 +52,46 @@ export function withInstructions(content: string | undefined, file: string): str
 }
 
 /**
- * Picks out the subagent calls that block their session: a call the model made without
- * `background: true`, once its child session is running. Each call is reported once, so the caller
- * can move it to the background and let the result arrive later.
+ * Tracks which sessions are running, so a subagent that was moved to the background still counts
+ * as active: its tool call returns at once, and only its child session tells when the work ends.
+ * A child that takes up a follow-up later counts again while it works.
  */
-export class SubagentBackgrounder {
-  /** Calls already reported, as `messageID:callID`, until they finish. */
-  private readonly reported = new Set<string>()
+export class BusySessions {
+  private readonly busy = new Set<string>()
 
-  /** The session to move to the background for `event`, if it starts a foreground subagent. */
-  sessionToBackground(event: OpenCodeEvent): string | undefined {
-    if (event.type !== "message.part.updated") return undefined
-    const part = event.properties.part
-    if (part?.type !== "tool" || part.tool !== SUBAGENT_TOOL || typeof part.callID !== "string") return undefined
-    const state = (part.state ?? {}) as { status?: string; input?: { background?: unknown }; metadata?: { sessionID?: unknown } }
-    const key = `${part.messageID}:${part.callID}`
-    if (state.status === "completed" || state.status === "error") {
-      this.reported.delete(key)
-      return undefined
+  ids(): string[] {
+    return [...this.busy]
+  }
+
+  /** Replaces the set with the sessions the engine reports as running. */
+  seed(sessionIDs: Iterable<string>): void {
+    this.busy.clear()
+    for (const id of sessionIDs) this.busy.add(id)
+  }
+
+  /** Applies `event` and reports whether the set changed. */
+  apply(event: OpenCodeEvent): boolean {
+    const sessionID = event.properties.sessionID
+    if (event.type === "session.status" && typeof sessionID === "string") {
+      return event.properties.status?.type === "idle" ? this.busy.delete(sessionID) : this.add(sessionID)
     }
-    // The engine can only background the call once its child session exists.
-    if (state.status !== "running" || typeof state.metadata?.sessionID !== "string") return undefined
-    if (state.input?.background === true || this.reported.has(key)) return undefined
-    this.reported.add(key)
-    return typeof part.sessionID === "string" ? part.sessionID : undefined
+    if ((event.type === "session.error" || event.type === "session.deleted") && typeof sessionID === "string") {
+      return this.busy.delete(sessionID)
+    }
+    if (event.type !== "message.part.updated") return false
+    // A child session is announced on its tool call before it reports that it started.
+    const part = event.properties.part
+    if (part?.type !== "tool" || part.tool !== SUBAGENT_TOOL) return false
+    const state = (part.state ?? {}) as { status?: string; metadata?: { sessionID?: unknown; status?: unknown } }
+    const child = state.metadata?.sessionID
+    if (typeof child !== "string") return false
+    const launched = state.status === "running" || (state.status === "completed" && state.metadata?.status === "running")
+    return launched ? this.add(child) : false
+  }
+
+  private add(sessionID: string): boolean {
+    if (this.busy.has(sessionID)) return false
+    this.busy.add(sessionID)
+    return true
   }
 }

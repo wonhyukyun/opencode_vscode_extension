@@ -1,13 +1,7 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import path from "node:path"
 import { describe, it } from "node:test"
-import type { V2Event } from "../src/engineTypes"
-import { SUBAGENT_INSTRUCTIONS, SubagentBackgrounder, withInstructions } from "../src/subagents"
-import { V2EventTranslator } from "../src/v2Events"
+import { BusySessions, SUBAGENT_INSTRUCTIONS, withInstructions } from "../src/subagents"
 import type { OpenCodeEvent } from "../src/types"
-
-const captured = JSON.parse(readFileSync(path.join("test", "fixtures", "v2-events.json"), "utf8")) as Record<string, { sessionID: string; events: V2Event[] }>
 
 function subagentPart(status: string, extra: { background?: boolean; child?: string; callID?: string } = {}): OpenCodeEvent {
   return {
@@ -26,48 +20,42 @@ function subagentPart(status: string, extra: { background?: boolean; child?: str
   }
 }
 
-describe("subagent backgrounding", () => {
-  it("reports a captured foreground subagent once, when its child session runs", () => {
-    const { sessionID, events } = captured.subagent!
-    const translator = new V2EventTranslator()
-    const backgrounder = new SubagentBackgrounder()
-    const reported: string[] = []
-    for (const input of events) {
-      for (const event of translator.translate(input)) {
-        const blocked = backgrounder.sessionToBackground(event)
-        if (blocked) reported.push(blocked)
-      }
-    }
-    assert.deepEqual(reported, [sessionID])
+describe("busy sessions", () => {
+  const status = (sessionID: string, type: string): OpenCodeEvent => ({ type: "session.status", properties: { sessionID, status: { type } } })
+  const returned = (state: string): OpenCodeEvent => {
+    const event = subagentPart("completed", { child: "child" })
+    ;(event.properties.part.state as { metadata: Record<string, unknown> }).metadata.status = state
+    return event
+  }
+  it("keeps a background subagent's child session until it goes idle", () => {
+    const busy = new BusySessions()
+    assert.equal(busy.apply(returned("running")), true)
+    assert.equal(busy.apply(status("child", "busy")), false)
+    assert.deepEqual(busy.ids(), ["child"])
+    assert.equal(busy.apply(status("child", "idle")), true)
+    assert.deepEqual(busy.ids(), [])
   })
-  it("waits for the child session before reporting", () => {
-    const backgrounder = new SubagentBackgrounder()
-    assert.equal(backgrounder.sessionToBackground(subagentPart("pending")), undefined)
-    assert.equal(backgrounder.sessionToBackground(subagentPart("running")), undefined)
-    assert.equal(backgrounder.sessionToBackground(subagentPart("running", { child: "child" })), "parent")
-    assert.equal(backgrounder.sessionToBackground(subagentPart("running", { child: "child" })), undefined)
+  it("does not revive a subagent that returned its result", () => {
+    assert.equal(new BusySessions().apply(returned("completed")), false)
   })
-  it("reports each call of a response", () => {
-    const backgrounder = new SubagentBackgrounder()
-    assert.equal(backgrounder.sessionToBackground(subagentPart("running", { child: "a", callID: "c1" })), "parent")
-    assert.equal(backgrounder.sessionToBackground(subagentPart("running", { child: "b", callID: "c2" })), "parent")
-  })
-  it("leaves a call the model already put in the background", () => {
-    const backgrounder = new SubagentBackgrounder()
-    assert.equal(backgrounder.sessionToBackground(subagentPart("running", { child: "child", background: true })), undefined)
-  })
-  it("ignores other tools and finished calls", () => {
-    const backgrounder = new SubagentBackgrounder()
-    const shell = subagentPart("running", { child: "child" })
-    shell.properties.part.tool = "shell"
-    assert.equal(backgrounder.sessionToBackground(shell), undefined)
-    assert.equal(backgrounder.sessionToBackground(subagentPart("completed", { child: "child" })), undefined)
+  it("is replaced by the engine's list and drops failed or deleted sessions", () => {
+    const busy = new BusySessions()
+    busy.seed(["a", "b"])
+    assert.equal(busy.apply({ type: "session.error", properties: { sessionID: "a" } }), true)
+    assert.equal(busy.apply({ type: "session.deleted", properties: { sessionID: "b" } }), true)
+    assert.deepEqual(busy.ids(), [])
   })
 })
 
 describe("subagent instructions", () => {
-  it("tells the agent to background subagents and to order dependent tasks", () => {
-    assert.match(SUBAGENT_INSTRUCTIONS, /background: true/)
+  it("tells the agent to delegate when asked and whenever tasks are independent", () => {
+    assert.match(SUBAGENT_INSTRUCTIONS, /asks for subagents.*call the subagent tool/s)
+    assert.match(SUBAGENT_INSTRUCTIONS, /prefer subagents.*do\s+not depend on each other/s)
+    assert.match(SUBAGENT_INSTRUCTIONS, /Never say that subagents are running/)
+  })
+  it("tells the agent not to wait for a subagent and to order dependent tasks", () => {
+    assert.doesNotMatch(SUBAGENT_INSTRUCTIONS, /background: true/)
+    assert.match(SUBAGENT_INSTRUCTIONS, /Do not wait, sleep, or poll/)
     assert.match(SUBAGENT_INSTRUCTIONS, /Dependent tasks:.*one at a time/s)
   })
   it("creates the config when none is set", () => {

@@ -11,8 +11,6 @@ interface AssistantState {
   lastReasoning?: number
 }
 
-const SUBAGENT_TOOL = "subagent"
-
 function event(type: string, properties: Record<string, unknown>): OpenCodeEvent {
   return { type, properties }
 }
@@ -29,12 +27,9 @@ export class V2EventTranslator {
   private readonly queued = new Map<string, MessageWithParts>()
   private readonly forms = new Map<string, V2Form>()
   private readonly permissionSessions = new Map<string, string>()
-  /** Running subagent calls per session, as `messageID:callID`. */
-  private readonly subagents = new Map<string, Set<string>>()
 
   /** Starts tracking a loaded transcript so live events continue its replies instead of duplicating parts. */
-  seed(sessionID: string, messages: readonly MessageWithParts[]): void {
-    const running = new Set<string>()
+  seed(messages: readonly MessageWithParts[]): void {
     for (const message of messages) {
       if (message.info.role === "user") {
         // Input still in the inbox: its delivery or cancellation must clear the Queued badge.
@@ -48,19 +43,10 @@ export class V2EventTranslator {
         // A reply loaded mid-stream keeps streaming into its last text and reasoning items.
         if (part.type === "text") state.lastText = index
         if (part.type === "reasoning") state.lastReasoning = index
-        if (part.type !== "tool" || typeof part.callID !== "string") return
-        state.tools.set(part.callID, index)
-        const status = (part.state as { status?: string } | undefined)?.status
-        if (part.tool === SUBAGENT_TOOL && (status === "running" || status === "pending")) running.add(`${message.info.id}:${part.callID}`)
+        if (part.type === "tool" && typeof part.callID === "string") state.tools.set(part.callID, index)
       })
       this.assistants.set(message.info.id, state)
     }
-    this.subagents.set(sessionID, running)
-  }
-
-  /** Foreground or background subagent calls still running in `sessionID`. */
-  runningSubagents(sessionID: string): number {
-    return this.subagents.get(sessionID)?.size ?? 0
   }
 
   form(formID: string): V2Form | undefined {
@@ -91,7 +77,6 @@ export class V2EventTranslator {
       case "session.renamed":
         return [event("session.updated", { sessionID, info: { id: sessionID, title: data.title ?? "" } })]
       case "session.deleted":
-        this.subagents.delete(sessionID ?? "")
         return [event("session.deleted", { sessionID, info: { id: sessionID } })]
       case "session.status":
         return [event("session.status", { sessionID, status: data.status })]
@@ -299,18 +284,7 @@ export class V2EventTranslator {
     const resolved = typeof next === "function" ? next({ input: previous.input ?? {}, metadata: previous.metadata ?? {} }) : next
     const part = toolPart(sessionID, state.info.id, existing.id, callID, tool, resolved)
     state.parts[index] = part
-    if (tool === SUBAGENT_TOOL) this.trackSubagent(sessionID, `${state.info.id}:${callID}`, resolved.status)
     return [event("message.part.updated", { sessionID, part: { ...part } })]
-  }
-
-  private trackSubagent(sessionID: string, key: string, status: V2ToolState["status"]): void {
-    let running = this.subagents.get(sessionID)
-    if (!running) {
-      running = new Set()
-      this.subagents.set(sessionID, running)
-    }
-    if (status === "completed" || status === "error") running.delete(key)
-    else running.add(key)
   }
 
   private dropRetry(state: AssistantState): OpenCodeEvent[] {

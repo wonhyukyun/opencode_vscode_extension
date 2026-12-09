@@ -43,17 +43,19 @@ webview keeps its rendering, reducer, token and context-window logic.
 5. **Questions and permissions.** Question tool calls arrive as forms whose fields are `q0`, `q1`…
    Answers go back as `{ answer: { q0: "label" | ["a", "b"] } }`; skipping deletes the form.
    Permission replies send `{ decision }`.
-6. **Messages while a subagent runs.** A message sent while a foreground subagent runs waits in
-   the parent's inbox. With `opencodeIntegrated.subagents.deliverWhileRunning` (default on) the
-   extension calls `POST /api/session/{id}/background`, so the main agent reads the message right
-   away while the subagent keeps working and reports back when it finishes.
-   With `opencodeIntegrated.subagents.runInBackground` (default on) the extension does not wait for
-   a message: `SubagentBackgrounder` (`src/subagents.ts`) calls the same route as soon as a
-   subagent the model called without `background: true` has its child session, so the result always
-   arrives later as a synthetic input. The engine also gets an instruction file (config
-   `instructions`, written to the extension's global storage) that tells the agent to pass
-   `background: true`, to launch independent tasks together, and to launch a task that depends on
-   another only after that one's result has arrived.
+6. **Subagents.** Since engine 2.3.0 every subagent runs in the background: the `subagent` tool
+   call returns at once with `metadata.status: "running"`, and the parent receives a
+   `<background-result kind="subagent">` message each time the child session goes idle. The tool
+   has no `background` parameter any more, so the extension no longer calls
+   `POST /api/session/{id}/background`. Because the tool call is finished while the subagent still
+   works, the **Subagents: N active** count comes from the child sessions: `BusySessions`
+   (`src/subagents.ts`) tracks running sessions from `session.status` events and
+   `GET /api/session/active`, and `runningSubagents` (`src/queue.ts`) counts the subagent calls
+   whose child session is running. With `opencodeIntegrated.subagents.instructions` (default on)
+   the engine also gets an instruction file (config `instructions`, written to the extension's
+   global storage) that tells the agent to delegate when asked and whenever tasks are independent,
+   to launch independent tasks together, and to launch a task that depends on another only after
+   that one's result has arrived.
 7. **Harness and permission modes.** Re-express the mode rules and the Mini-SWE-V2 agent in v2
    terms (`shell` instead of `bash`; `doom_loop` no longer exists).
 8. **Tests, smoke test, docs, version 0.5.0.**
@@ -64,5 +66,21 @@ webview keeps its rendering, reducer, token and context-window logic.
   (`GET /api/experimental/migration/v1` → `completed`); v1 `auth.json` credentials are picked up.
 - `OPENCODE_CONFIG_CONTENT` accepts the v2 `agents` shape; agent permissions are appended after the
   defaults, so a trailing deny-all plus `shell: ask` restricts the agent to the shell.
-- A steer sent during a foreground subagent stays in the inbox until `POST /background`, after
-  which the parent answers immediately and the subagent result arrives later as a synthetic input.
+
+## Engine 2.4.6
+
+The bundled engine moved from 2.1.2 to 2.4.6. `npm run smoke` and `npm run e2e` pass against it.
+
+- Subagents always run in the background (2.3.0); see stage 6. The settings
+  `subagents.runInBackground` and `subagents.deliverWhileRunning` are gone, and
+  `subagents.instructions` replaces the first.
+- A shell command that outlives its timeout moves to the background instead of being killed (2.3.1).
+- Unhandled server errors return a JSON body with `message` and `ref` (2.3.1); the client already
+  reads `message` from an error body.
+- `agent.list` no longer waits for plugins (2.2.7, 2.4.0); the extension already reloads its
+  catalogs on the `*.updated` events.
+- Engine features that need no extension code and work through the chat: automations
+  (`/automation`, 2.4.0), `generate_image` and `generate_video` when a provider has such models,
+  audio and video files in `read` on Gemini (2.4.6), background compaction (2.3.1).
+- Not surfaced in the extension UI: `/goal` (TUI and Desktop command), the job list and
+  `experimental.job.updated` events, artifacts.

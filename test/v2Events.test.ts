@@ -89,14 +89,10 @@ describe("v2 event translation", () => {
     assert.deepEqual(formAnswer(form, [["Blue"]]), { q0: "Blue" })
   })
 
-  it("tracks a foreground subagent until it returns", () => {
+  it("announces a subagent's child session with its parent", () => {
     const { sessionID, events } = captured.subagent
-    const progress = events.findIndex((event) => event.type === "session.tool.progress" && event.data.sessionID === sessionID)
-    const running = replay(events.slice(0, progress + 1))
-    assert.equal(running.translator.runningSubagents(sessionID), 1)
-    const child = running.emitted.find((event) => event.type === "session.created" && event.properties.info.parentID === sessionID)
+    const child = replay(events).emitted.find((event) => event.type === "session.created" && event.properties.info.parentID === sessionID)
     assert.ok(child, "child session announces its parent")
-    assert.equal(replay(events).translator.runningSubagents(sessionID), 0)
   })
 
   it("keeps streaming into a reply that was reloaded mid-stream", () => {
@@ -105,7 +101,7 @@ describe("v2 event translation", () => {
     // The chat is reopened right after the final text began: the reload holds it as an empty item.
     const snapshot = replay(events.slice(0, started + 1), undefined, sessionID).state.messages
     const translator = new V2EventTranslator()
-    translator.seed(sessionID, snapshot)
+    translator.seed(snapshot)
     let state: EventState = { messages: snapshot.map((message) => ({ info: { ...message.info }, parts: message.parts.map((part) => ({ ...part })) })), busy: true }
     for (const input of events.slice(started + 1)) for (const event of translator.translate(input)) state = applyOpenCodeEvent(state, event)
     assert.deepEqual(shape(state.messages), shape(toTranscript(sessionID, messages!)))
@@ -116,7 +112,7 @@ describe("v2 event translation", () => {
     const delivered = events.findIndex((event) => event.type === "session.inbox.delivered")
     const snapshot = replay(events.slice(0, delivered), undefined, sessionID).state.messages
     const translator = new V2EventTranslator()
-    translator.seed(sessionID, snapshot)
+    translator.seed(snapshot)
     const [update] = translator.translate(events[delivered]!)
     assert.equal(update?.type, "message.updated")
     assert.equal(update!.properties.info.queued, undefined)
@@ -126,7 +122,7 @@ describe("v2 event translation", () => {
     const { sessionID, events, messages } = captured.read
     const stored = toTranscript(sessionID, messages!)
     const translator = new V2EventTranslator()
-    translator.seed(sessionID, stored)
+    translator.seed(stored)
     const success = events.find((event) => event.type === "session.tool.success")!
     const [update] = translator.translate(success)
     assert.equal(update!.properties.part.id, stored[1]!.parts[0]!.id)

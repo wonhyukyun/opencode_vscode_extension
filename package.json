@@ -2,7 +2,7 @@
   "name": "opencode-integrated",
   "displayName": "OpenCode Integrated",
   "description": "A fully integrated OpenCode chat experience for Visual Studio Code. No separate CLI installation required.",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -293,15 +293,10 @@
           "minimum": 0,
           "description": "Maximum steps the mini-swe-v2 agent may take per prompt. 0 means no limit. Takes effect after reloading the window."
         },
-        "opencodeIntegrated.subagents.runInBackground": {
+        "opencodeIntegrated.subagents.instructions": {
           "type": "boolean",
           "default": true,
-          "description": "Run every subagent in the background: the main agent does not block on a subagent, and the result is delivered to it when the subagent finishes. The agent is also told to launch independent tasks together and dependent tasks one at a time, each after the previous result has arrived. The instructions take effect after reloading the window."
-        },
-        "opencodeIntegrated.subagents.deliverWhileRunning": {
-          "type": "boolean",
-          "default": true,
-          "description": "When you send a message while the main agent is waiting on a subagent, move the subagent to the background so the main agent reads your message right away. The subagent keeps working and its result arrives when it finishes. When off, the message waits until the subagent returns."
+          "description": "Tell the agent when to use subagents: when you ask for them, and on its own whenever a request splits into tasks that do not depend on each other. Independent tasks are launched together; dependent tasks one at a time, each after the previous result has arrived. Takes effect after reloading the window."
         }
       }
     }
@@ -331,6 +326,6 @@
     "typescript": "^5.8.3"
   },
   "optionalDependencies": {
-    "@opencode/cli-windows-x64-baseline": "2.1.2"
+    "@opencode/cli-windows-x64-baseline": "2.4.6"
   }
 }

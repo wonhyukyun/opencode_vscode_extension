@@ -62,7 +62,7 @@ export class OpenCodeServer implements vscode.Disposable {
       },
       { platform: process.platform, shellEnv: process.env.SHELL, find: onPath },
     )
-    const instructions = settings.get<boolean>("subagents.runInBackground", true) ? await this.writeSubagentInstructions() : undefined
+    const instructions = settings.get<boolean>("subagents.instructions", true) ? await this.writeSubagentInstructions() : undefined
     const configContent = instructions ? withInstructions(engineConfig.content, instructions) : engineConfig.content
 
     await this.backupV1Database()
@@ -141,7 +141,7 @@ export class OpenCodeServer implements vscode.Disposable {
       await fs.promises.writeFile(file, SUBAGENT_INSTRUCTIONS, "utf8")
       return file
     } catch (error) {
-      // The engine still starts; subagents are backgrounded, only the ordering rules are missing.
+      // The engine still starts; only the delegation rules are missing.
       this.output.appendLine(`Could not write the subagent instructions: ${errorText(error)}`)
       return undefined
     }

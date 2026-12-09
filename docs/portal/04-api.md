@@ -39,7 +39,7 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 |---|---|---|---|---|
 | `opencodeIntegrated.binaryPath` | string | 아니오 | 개발용 엔진 실행 파일 경로 재정의. 빈 값이면 내장 엔진 사용 | `C:\dev\opencode\opencode.exe` (예시) |
 | `opencodeIntegrated.defaultModel` | string | 아니오 | `provider/model` 형식 기본 모델. 해당 에이전트에 고른 모델이 아직 없을 때 사용합니다. 설정을 고치면 즉시 적용됩니다. 빈 값이면 OpenCode 기본값 | `lig-ai-gateway/large` (예시) |
-| `opencodeIntegrated.subagents.deliverWhileRunning` | boolean | 아니오 | 메인 에이전트가 하위 에이전트(subagent)를 기다리는 동안 메시지를 보내면, 하위 에이전트를 백그라운드로 옮겨 메인 에이전트가 메시지를 바로 읽게 합니다. 하위 에이전트는 계속 작업하고 끝나면 결과를 알립니다. 기본값 `true` | `false` (예시) |
+| `opencodeIntegrated.subagents.instructions` | boolean | 아니오 | 하위 에이전트(subagent) 지침을 엔진에 전달합니다. 요청받았거나 작업이 서로 의존하지 않으면 하위 에이전트에 맡기고, 의존하는 작업은 차례로 맡기게 합니다. 기본값 `true`. 창을 다시 로드해야 적용됩니다 | `false` (예시) |
 
 `settings.json` 예시:
 
@@ -51,7 +51,7 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 
 ### 2.4 엔진 기동 방식
 
-확장은 OpenCode 2 엔진(`@opencode/cli-windows-x64-baseline` 2.1.2)을 다음 명령으로 실행하고 `GET /api/info`가 응답할 때까지 최대 20초 기다립니다. 로그 수준은 소문자만 받습니다.
+확장은 OpenCode 2 엔진(`@opencode/cli-windows-x64-baseline` 2.4.6)을 다음 명령으로 실행하고 `GET /api/info`가 응답할 때까지 최대 20초 기다립니다. 로그 수준은 소문자만 받습니다.
 
 ```text
 opencode.exe serve --hostname 127.0.0.1 --port <임시포트> --log-level warn

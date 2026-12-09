@@ -18,7 +18,7 @@
 - 최신 버전 / 배포일: v0.1.0 / [확인필요: 배포일]
 - 공개 범위 등급: [확인필요: PUBLIC / INTERNAL / RESTRICTED]
 - 라이선스: MIT (LICENSE 파일 기준)
-- 실행 환경: Windows x64, VS Code 1.94.0 이상. 내장 엔진 OpenCode 2 (`@opencode/cli-windows-x64-baseline` 2.1.2). 개발 시 Node.js 20 이상·npm. 최소·권장 사양 [확인필요]
+- 실행 환경: Windows x64, VS Code 1.94.0 이상. 내장 엔진 OpenCode 2 (`@opencode/cli-windows-x64-baseline` 2.4.6). 개발 시 Node.js 20 이상·npm. 최소·권장 사양 [확인필요]
 - 배포 형태: 플랫폼별 VSIX (`opencode-integrated-0.1.0-win32-x64.vsix`) / 저장소: [확인필요: URL]
 - 인터페이스: GUI (VS Code 사이드바 웹뷰), VS Code 명령·단축키·설정
 - 담당자: [확인필요: 이름/직책] / 문의 채널: [확인필요]

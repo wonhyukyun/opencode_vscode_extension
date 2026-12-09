@@ -8,7 +8,7 @@ import { deleteHistory, type HistoryDeleteResult } from "./deleteHistory"
 import { groupSessionsByRepository } from "./historyGroups"
 import { loadLatestMessages } from "./messageLoader"
 import { MINI_SWE_AGENT, sessionPermissionRules } from "./harness"
-import { SubagentBackgrounder } from "./subagents"
+import { BusySessions } from "./subagents"
 import type {
   AgentInfo,
   AgentModelPreference,
@@ -50,16 +50,6 @@ type WebviewMessage =
 /** Reads the workspace default-model setting in provider/model form. */
 function configuredDefaultModel(): string {
   return vscode.workspace.getConfiguration("opencodeIntegrated").get<string>("defaultModel", "").trim()
-}
-
-/** Whether every subagent call runs in the background, with its result delivered when it finishes. */
-function runSubagentsInBackground(): boolean {
-  return vscode.workspace.getConfiguration("opencodeIntegrated").get<boolean>("subagents.runInBackground", true)
-}
-
-/** Whether a message sent during a foreground subagent moves the subagent to the background. */
-function deliverWhileSubagentRuns(): boolean {
-  return vscode.workspace.getConfiguration("opencodeIntegrated").get<boolean>("subagents.deliverWhileRunning", true)
 }
 
 const EVENT_LOG_LIMIT = 500
@@ -109,7 +99,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
   private readonly autoApproving = new Set<string>()
   /** Sessions compacted during their current run, reloaded once the run ends. */
   private readonly compacted = new Set<string>()
-  private readonly subagentBackgrounder = new SubagentBackgrounder()
+  private readonly busySessions = new BusySessions()
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -382,6 +372,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
       permissionMode: this.permissionMode,
       defaultModel: configuredDefaultModel(),
     })
+    this.seedBusySessions(statuses)
     this.post({ type: "context", context: this.editorContext(), enabled: this.forceContext })
     if (loaded.notice) this.post({ type: "error", message: loaded.notice })
     if (this.activeSessionID) await this.applyPermissionMode(this.activeSessionID)
@@ -435,6 +426,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
       questions: questions.filter((item) => item.sessionID === sessionID),
       busy: ["busy", "retry"].includes(statuses[sessionID]?.type ?? ""),
     })
+    this.seedBusySessions(statuses)
     if (loaded.notice) this.post({ type: "error", message: loaded.notice })
     await this.applyPermissionMode(sessionID)
     this.sessionsChanged.fire()
@@ -606,18 +598,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
     this.forceContext = false
     this.post({ type: "status", status: "busy" })
     await client.sendPrompt(sessionID, parts, model)
-    // A foreground subagent blocks the main agent until it returns, so the message would wait in
-    // the inbox. Backgrounding it lets the main agent read the message now; the subagent keeps
-    // working and its result arrives when it finishes.
-    if (client.runningSubagents(sessionID) > 0 && deliverWhileSubagentRuns()) {
-      try {
-        await client.background(sessionID)
-        this.post({ type: "status", status: "busy", message: "Subagent moved to the background. Your message is being delivered now." })
-      } catch (error) {
-        // The prompt went out; it is delivered when the subagent returns instead.
-        this.server.log(`Moving the subagent to the background failed: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
   }
 
   private contextPart(context: EditorContext): PromptPart {
@@ -697,8 +677,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
     if (event.type === "permission.asked") {
       void this.handlePermission(event.properties as PermissionRequest).catch((error) => this.reportError(error))
     }
-    const blocked = this.subagentBackgrounder.sessionToBackground(event)
-    if (blocked && runSubagentsInBackground()) void this.backgroundSubagent(blocked)
+    if (this.busySessions.apply(event)) this.postBusySessions()
     if (event.type === "catalog.updated") this.scheduleCatalogRefresh()
     if (event.type === "resources.updated") this.scheduleResourcesRefresh()
     if (event.type === "permission.replied" && event.properties.requestID) {
@@ -721,19 +700,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
     }
     if (event.type === "question.asked" && sessionID === this.activeSessionID) {
       this.handleQuestion(event.properties as QuestionRequest)
-    }
-  }
-
-  /**
-   * Detaches a subagent the model called in the foreground, so the session does not block on it:
-   * the agent goes on (or ends its turn) and the engine delivers the result when the subagent ends.
-   */
-  private async backgroundSubagent(sessionID: string): Promise<void> {
-    try {
-      await this.client?.background(sessionID)
-    } catch (error) {
-      // The subagent stays in the foreground and its result arrives the blocking way.
-      this.server.log(`Moving the subagent to the background failed: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -760,6 +726,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
       permissions: pending,
       busy: ["busy", "retry"].includes(statuses[sessionID]?.type ?? ""),
     })
+    this.seedBusySessions(statuses)
+  }
+
+  private seedBusySessions(statuses: Record<string, { type: string }>): void {
+    this.busySessions.seed(Object.keys(statuses).filter((id) => statuses[id]!.type !== "idle"))
+    this.postBusySessions()
+  }
+
+  private postBusySessions(): void {
+    this.post({ type: "busySessions", sessionIDs: this.busySessions.ids() })
   }
 
   private scheduleSessionRefresh(): void {

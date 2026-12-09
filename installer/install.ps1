@@ -12,7 +12,7 @@
 .EXAMPLE
   install.bat                               # setup window
   install.ps1 -NoUI                         # console; asks for the key with hidden input
-  install.ps1 -NoUI -Model medium -Vsix D:\pkg\opencode-integrated-0.5.3-win32-x64.vsix
+  install.ps1 -NoUI -Model medium -Vsix D:\pkg\opencode-integrated-0.5.4-win32-x64.vsix
 #>
 [CmdletBinding()]
 param(

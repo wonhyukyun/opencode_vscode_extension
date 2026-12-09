@@ -16,7 +16,7 @@ OpenCode Integrated는 REST API나 라이브러리를 외부에 제공하지 않
 
 **버전 정책**
 
-- 내장 엔진은 OpenCode 2 (`@opencode/cli-windows-x64-baseline` 2.1.2)입니다. 엔진 전체 명세는 엔진이 `GET /openapi.json`으로 제공합니다.
+- 내장 엔진은 OpenCode 2 (`@opencode/cli-windows-x64-baseline` 2.4.6)입니다. 엔진 전체 명세는 엔진이 `GET /openapi.json`으로 제공합니다.
 - 설정 파일 하위 호환: 설치 프로그램은 기존 `opencode.json`의 다른 항목을 유지하고 `provider.lig-ai-gateway`와 `model`만 바꿉니다.
 - OpenCode 1.x에서 2로 바뀌면서 셸 도구의 권한 이름이 `bash`에서 `shell`로 바뀌었습니다.
 - deprecated 표기 방식: [확인필요]
@@ -62,7 +62,7 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 | 이름 | 타입 | 필수 | 설명 | 예시 |
 |---|---|---|---|---|
 | `opencodeIntegrated.defaultModel` | string | 아니오 | `provider/model` 형식으로 먼저 선택할 모델. 에이전트에 고른 모델이 아직 없을 때 사용. 고치면 바로 적용. 빈 값이면 엔진 기본값 | `"lig-ai-gateway/large"` |
-| `opencodeIntegrated.subagents.deliverWhileRunning` | boolean | 아니오 | 메인 에이전트가 하위 에이전트를 기다리는 동안 메시지를 보내면 하위 에이전트를 백그라운드로 옮김. 기본값 `true` | `false` |
+| `opencodeIntegrated.subagents.instructions` | boolean | 아니오 | 하위 에이전트 지침을 엔진에 전달. 요청받았거나 작업이 서로 의존하지 않으면 하위 에이전트에 맡기고, 의존하는 작업은 차례로 맡기게 함. 기본값 `true`. 창 다시 로드 후 적용. v0.5.4에서 `subagents.runInBackground`, `subagents.deliverWhileRunning`을 대체 | `false` |
 | `opencodeIntegrated.harness.miniSweV2.enabled` | boolean | 아니오 | Mini-SWE-V2 하네스를 `mini-swe-v2` 에이전트로 등록(셸만 쓰고 한 단계에 명령 하나). 기본값 `true`. 창 다시 로드 후 적용 | `false` |
 | `opencodeIntegrated.harness.miniSweV2.shell` | string | 아니오 | `mini-swe-v2`가 쓰는 셸. `auto`(기본값), `bash`, `powershell`, `pwsh`. `auto`가 아니면 엔진의 모든 에이전트 셸이 바뀜. 창 다시 로드 후 적용 | `"powershell"` |
 | `opencodeIntegrated.harness.miniSweV2.stepLimit` | number | 아니오 | `mini-swe-v2`의 요청당 최대 단계 수. `0`(기본값)은 제한 없음. 창 다시 로드 후 적용 | `50` |
@@ -73,7 +73,7 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 ```json
 {
   "opencodeIntegrated.defaultModel": "lig-ai-gateway/large",
-  "opencodeIntegrated.subagents.deliverWhileRunning": true
+  "opencodeIntegrated.subagents.instructions": true
 }
 ```
 
@@ -156,9 +156,8 @@ opencode.exe serve --hostname 127.0.0.1 --port <임시포트> --log-level warn
 | POST | `/api/session/{id}/agent` | 대화 에이전트 변경. 선택이 바뀐 경우에만 호출 |
 | POST | `/api/session/{id}/prompt` | 메시지 전송 (`{ text, files }`) |
 | POST | `/api/session/{id}/command` | 슬래시 명령 실행 (`{ name, text }`) |
-| POST | `/api/session/{id}/background` | 메인 에이전트를 붙잡고 있는 도구 호출(하위 에이전트 등)을 백그라운드로 이동 |
 | POST | `/api/session/{id}/interrupt` | 진행 중 응답 중단 |
-| GET | `/api/session/active` | 실행 중인 대화 목록 |
+| GET | `/api/session/active` | 실행 중인 대화 목록. 하위 에이전트 대화도 포함하며 `Subagents: N active` 계산에 사용 |
 | GET | `/api/agent`, `/api/command`, `/api/skill`, `/api/mcp` | 에이전트·명령·스킬·MCP 서버 목록 |
 | GET | `/api/provider`, `/api/model`, `/api/model/default` | 제공자 이름, 모델 목록, 기본 모델 |
 | GET | `/api/fs/find?query=&type=file&limit=` | `@` 파일 검색 |
@@ -211,7 +210,7 @@ opencode.exe serve --hostname 127.0.0.1 --port <임시포트> --log-level warn
 |---|---|
 | `session.step.*`, `session.text.*`, `session.reasoning.*`, `session.tool.*`, `session.retry.scheduled` | 응답 스트리밍 |
 | `session.inbox.enqueued`, `session.inbox.delivered`, `session.inbox.cancelled` | **Queued** 표시 |
-| `session.execution.started`, `.succeeded`, `.interrupted`, `.failed` | 실행 상태와 오류 |
+| `session.execution.started`, `.succeeded`, `.interrupted`, `.failed` | 실행 상태와 오류. 하위 에이전트 대화의 실행 상태로 `Subagents: N active`를 갱신 |
 | `session.created`, `session.renamed`, `session.deleted` | 대화 목록 갱신, 하위 에이전트 대화 추적 |
 | `session.compaction.ended` | 압축 후 대화 다시 불러오기 |
 | `permission.asked`, `permission.replied` | 권한 카드 |
