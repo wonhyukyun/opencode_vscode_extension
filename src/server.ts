@@ -7,6 +7,7 @@ import * as path from "node:path"
 import * as vscode from "vscode"
 import { resolveBundledBinary } from "./binary"
 import { engineConfigContent, type HarnessShellSetting } from "./harness"
+import { EMPTY_MODEL_CATALOG, offlineEnv } from "./offline"
 import { SUBAGENT_INSTRUCTIONS, withInstructions } from "./subagents"
 import { backupV1Database, engineDataDirectory } from "./v1Backup"
 
@@ -64,9 +65,11 @@ export class OpenCodeServer implements vscode.Disposable {
     )
     const instructions = settings.get<boolean>("subagents.instructions", true) ? await this.writeSubagentInstructions() : undefined
     const configContent = instructions ? withInstructions(engineConfig.content, instructions) : engineConfig.content
+    const offline = settings.get<boolean>("offline", true) ? await this.offlineEnvironment() : {}
 
     await this.backupV1Database()
     this.output.appendLine(`Starting bundled OpenCode engine (${binary})`)
+    if (offline.OPENCODE_MODELS_PATH) this.output.appendLine("Offline mode: only the providers in opencode.json are available.")
     if (engineConfig.shell) {
       this.output.appendLine(`Mini-SWE-V2 harness registered for ${engineConfig.shell}`)
       if (shellSetting !== "auto" && shellSetting !== engineConfig.shell) {
@@ -77,6 +80,7 @@ export class OpenCodeServer implements vscode.Disposable {
       cwd: workspace,
       env: {
         ...process.env,
+        ...offline,
         OPENCODE_CALLER: "vscode-integrated",
         OPENCODE_SERVER_USERNAME: "opencode",
         OPENCODE_SERVER_PASSWORD: password,
@@ -129,6 +133,23 @@ export class OpenCodeServer implements vscode.Disposable {
     } catch (error) {
       // A failed copy must not keep the engine from starting; it is retried on the next start.
       this.output.appendLine(`Could not back up the OpenCode 1.x database: ${errorText(error)}`)
+    }
+  }
+
+  /** Writes the empty model catalog and returns the environment that keeps the engine off the internet. */
+  private async offlineEnvironment(): Promise<Record<string, string>> {
+    const directory = this.context.globalStorageUri.fsPath
+    const file = path.join(directory, "offline-models.json")
+    try {
+      await fs.promises.mkdir(directory, { recursive: true })
+      await fs.promises.writeFile(file, EMPTY_MODEL_CATALOG, "utf8")
+      return offlineEnv(process.env, file)
+    } catch (error) {
+      // Without the file the engine would fall back to its built-in catalog, so say so.
+      this.output.appendLine(`Could not write the empty model catalog; hosted providers stay listed: ${errorText(error)}`)
+      const env = offlineEnv(process.env, "")
+      if (!env.OPENCODE_MODELS_PATH) delete env.OPENCODE_MODELS_PATH
+      return env
     }
   }
 

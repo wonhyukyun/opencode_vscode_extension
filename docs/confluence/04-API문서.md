@@ -62,6 +62,7 @@ await vscode.commands.executeCommand("opencodeIntegrated.attachSelection")
 | 이름 | 타입 | 필수 | 설명 | 예시 |
 |---|---|---|---|---|
 | `opencodeIntegrated.defaultModel` | string | 아니오 | `provider/model` 형식으로 먼저 선택할 모델. 에이전트에 고른 모델이 아직 없을 때 사용. 고치면 바로 적용. 빈 값이면 엔진 기본값 | `"lig-ai-gateway/large"` |
+| `opencodeIntegrated.offline` | boolean | 아니오 | 오프라인 모드. 엔진을 환경 변수 `OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_FREE_MODELS`, `OPENCODE_DISABLE_AUTOUPDATE`와 빈 모델 카탈로그(`OPENCODE_MODELS_PATH`)로 실행. `opencode.json`에 등록한 제공자만 남고, 인터넷 제공자는 API 키가 환경 변수에 있어도 제외됨. 사용자가 `OPENCODE_MODELS_PATH`를 직접 지정했으면 그 파일을 사용. 기본값 `true`. 창 다시 로드 후 적용 | `false` |
 | `opencodeIntegrated.subagents.instructions` | boolean | 아니오 | 하위 에이전트 지침을 엔진에 전달. 요청받았거나 작업이 서로 의존하지 않으면 하위 에이전트에 맡기고, 의존하는 작업은 차례로 맡기게 함. 기본값 `true`. 창 다시 로드 후 적용. v0.5.4에서 `subagents.runInBackground`, `subagents.deliverWhileRunning`을 대체 | `false` |
 | `opencodeIntegrated.harness.miniSweV2.enabled` | boolean | 아니오 | Mini-SWE-V2 하네스를 `mini-swe-v2` 에이전트로 등록(셸만 쓰고 한 단계에 명령 하나). 기본값 `true`. 창 다시 로드 후 적용 | `false` |
 | `opencodeIntegrated.harness.miniSweV2.shell` | string | 아니오 | `mini-swe-v2`가 쓰는 셸. `auto`(기본값), `bash`, `powershell`, `pwsh`. `auto`가 아니면 엔진의 모든 에이전트 셸이 바뀜. 창 다시 로드 후 적용 | `"powershell"` |

@@ -293,6 +293,11 @@
           "minimum": 0,
           "description": "Maximum steps the mini-swe-v2 agent may take per prompt. 0 means no limit. Takes effect after reloading the window."
         },
+        "opencodeIntegrated.offline": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep the engine off the internet, for on-premise use. Only the providers written in opencode.json are available: the hosted providers built into OpenCode (its free models, Anthropic, OpenAI, OpenRouter and others) are removed even when their API keys are set, and the engine does not download the model catalog or check for updates. Turn off to use a hosted provider. Takes effect after reloading the window."
+        },
         "opencodeIntegrated.subagents.instructions": {
           "type": "boolean",
           "default": true,

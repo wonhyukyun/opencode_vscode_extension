@@ -67,6 +67,20 @@ webview keeps its rendering, reducer, token and context-window logic.
 - `OPENCODE_CONFIG_CONTENT` accepts the v2 `agents` shape; agent permissions are appended after the
   defaults, so a trailing deny-all plus `shell: ask` restricts the agent to the shell.
 
+## Offline mode
+
+With `opencodeIntegrated.offline` (default on) `src/offline.ts` starts the engine with
+`OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_FREE_MODELS`, `OPENCODE_DISABLE_AUTOUPDATE` and an
+`OPENCODE_MODELS_PATH` that points at an empty catalog (`{}`) in the extension's global storage.
+The three switches alone are not enough: the catalog built into the binary still enables Anthropic,
+OpenAI, OpenRouter and the OpenCode providers as soon as their API keys are in the environment, and
+those then call out. With the empty catalog only the providers from `opencode.json` remain.
+Measured against 2.4.6 behind a logging proxy: the default start lists the `opencode` provider
+(12–13 free models) and connects to `models.opencode.ai`; with offline mode the provider list is
+the configured gateway only and no outbound connection is attempted, also with hosted API keys set.
+A custom `@ai-sdk/openai-compatible` provider is served by a package built into the engine, so
+nothing is downloaded for it.
+
 ## Engine 2.4.6
 
 The bundled engine moved from 2.1.2 to 2.4.6. `npm run smoke` and `npm run e2e` pass against it.
